@@ -1,0 +1,8 @@
+[Unit]
+Description=NimoTavern DB backup to Cloudflare R2
+After=postgresql.service network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/nimo-backup.sh
+Nice=10

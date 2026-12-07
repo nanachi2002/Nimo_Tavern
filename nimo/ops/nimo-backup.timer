@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly NimoTavern DB backup (04:00 Toronto)
+
+[Timer]
+OnCalendar=*-*-* 04:00:00
+Persistent=true
+RandomizedDelaySec=0
+
+[Install]
+WantedBy=timers.target

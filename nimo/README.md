@@ -70,7 +70,11 @@ nimo/deploy.sh              # package + push to the Proxmox LXC, restart, auto-r
 ```
 
 Server env (`/etc/nimotavern.env`): `NIMO_SECRET`, `DATABASE_URL`, `PORT`, `COOKIE_SECURE`,
-`REGISTRATION_OPEN`, `DEFAULT_QUOTA_BYTES`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET`, `SOURCE_URL`.
+`REGISTRATION_OPEN`, `DEFAULT_QUOTA_BYTES`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET`, `SOURCE_URL`, `LEGACY_DIR`.
+
+NimoLFM (the free roleplay model) is off unless you ask for it: build with `NIMO_LFM=1` to ship its connector and
+wiki page, and set `LFM_URL` (the llama.cpp server, optional `LFM_CHECK_URL`) on the server to mount `/api/nimo/lfm`.
+Production currently runs without it.
 
 ## Updating from upstream SillyTavern
 

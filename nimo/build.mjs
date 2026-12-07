@@ -12,6 +12,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
 const shim = (f) => path.join(here, 'sw/shims', f);
 const BUILD_ID = process.env.NIMO_BUILD || Date.now().toString(36);
+const LFM = process.env.NIMO_LFM === '1'; // ship the NimoLFM connector (needs the model server behind LFM_URL)
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 
 const ALIASES = {
@@ -184,7 +185,8 @@ export async function buildWeb({ minify = true } = {}) {
     });
     for (const f of ['manifest.json', 'style.css']) fs.copyFileSync(path.join(here, 'web/mp', f), path.join(mpOut, f));
     // NimoLFM (the free roleplay model's connector) and RPG mode (prebuilt): plain files, served as SillyTavern extensions.
-    for (const dir of ['lfm', 'rpg']) {
+    // NimoLFM is opt-in (NIMO_LFM=1): it needs the model server, which production doesn't run right now.
+    for (const dir of [...(LFM ? ['lfm'] : []), 'rpg']) {
         const out = path.join(here, 'dist/public/nimo', dir);
         fs.mkdirSync(out, { recursive: true });
         for (const f of ['manifest.json', 'index.js', 'style.css']) fs.copyFileSync(path.join(here, 'web', dir, f), path.join(out, f));

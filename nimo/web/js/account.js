@@ -116,5 +116,26 @@ $('#del-form').addEventListener('submit', async (e) => {
     } catch (ex) { showError($('#del-err'), ex.status === 401 ? 'Password is wrong' : ex.message); }
 });
 
+// Nimo announcements (written by the operator into the `announcements` table): newest first, unread ones highlighted.
+async function loadAnnouncements() {
+    const box = $('#ann-list');
+    if (!box) return;
+    const esc = (t) => String(t).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
+    try {
+        const r = await fetch('/api/nimo/announcements', { credentials: 'same-origin', cache: 'no-store' });
+        if (!r.ok) throw new Error();
+        const items = (await r.json()).items || [];
+        if (!items.length) { box.innerHTML = '<p class="nimo-muted">No announcements yet.</p>'; return; }
+        let seen = 0;
+        try { seen = +localStorage.getItem('nimo-ann-seen') || 0; } catch { }
+        const fresh = items.filter((i) => i.id > seen).length;
+        box.innerHTML = items.map((i) => `<div class="nimo-mail-notice ${i.id > seen ? 'new' : ''}" style="display:block"><b><i class="fa-solid fa-heart"></i> ${esc(i.title)}</b> <small class="nimo-muted">${esc(new Date(i.created).toLocaleDateString())}</small><p style="margin:8px 0 0;white-space:pre-line;line-height:1.55">${esc(i.body)}</p></div>`).join('');
+        const c = $('#ann-count');
+        if (fresh && c) { c.hidden = false; c.textContent = fresh; }
+        try { localStorage.setItem('nimo-ann-seen', String(Math.max(...items.map((i) => i.id)))); } catch { }
+    } catch { box.innerHTML = '<p class="nimo-muted">Could not load announcements.</p>'; }
+}
+
 init();
 initMailbox();
+loadAnnouncements();

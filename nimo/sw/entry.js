@@ -38,7 +38,7 @@ async function loadDefaults() {
     const cache = await caches.open(DEFAULTS_CACHE);
     let r = await cache.match('/nimo-defaults/bundle.json');
     if (!r) {
-        r = await fetch('/nimo-defaults/bundle.json', { credentials: 'same-origin' });
+        r = await fetch('/nimo-defaults/bundle.json', { credentials: 'same-origin', cache: 'no-cache' });
         if (!r.ok) throw new Error('Could not load default content');
         await cache.put('/nimo-defaults/bundle.json', r.clone());
     }
@@ -107,6 +107,7 @@ async function boot() {
     nimoState.ready = true;
     vfs.listeners.add(scheduleFlush);
     startPeriodicSync();
+    store.labelAll(); // background: tells the server which blobs are media/secrets so backups can skip them
 }
 
 // Multiplayer moved to its own site (play.*), where extensions can't run. Copies of multiplayer chats that were

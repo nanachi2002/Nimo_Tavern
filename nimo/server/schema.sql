@@ -44,6 +44,9 @@ CREATE TABLE IF NOT EXISTS blobs (
 );
 CREATE INDEX IF NOT EXISTS blobs_user_seq ON blobs(user_id, seq);
 ALTER TABLE blobs ALTER COLUMN data SET STORAGE EXTERNAL; -- ciphertext doesn't compress, skip TOAST compression
+-- What kind of file a blob is, as labelled by the user's browser: d data, m media, s secrets, c copies (chat backups).
+-- Only the nightly backup uses it (it keeps d and unlabelled blobs). It reveals which blobs are pictures, nothing more.
+ALTER TABLE blobs ADD COLUMN IF NOT EXISTS kind CHAR(1);
 
 -- Accounts imported from an existing SillyTavern instance, waiting to be claimed on first login.
 -- The archive is plaintext SillyTavern data (which the operator already had); it is deleted as
@@ -148,4 +151,13 @@ CREATE TABLE IF NOT EXISTS mp_blocks (
     user_id      BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     blocked_id   BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     PRIMARY KEY (user_id, blocked_id)
+);
+
+-- News from the Nimo team, shown on the Account page. Public text written by the operator (as the postgres role);
+-- the app only reads it (production grants the app role SELECT only).
+CREATE TABLE IF NOT EXISTS announcements (
+    id          BIGSERIAL PRIMARY KEY,
+    title       TEXT NOT NULL,
+    body        TEXT NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );

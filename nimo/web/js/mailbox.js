@@ -11,6 +11,7 @@ const NOTICE = {
     declined: (n) => ['fa-user-xmark', `<b>@${escHtml(n.who)}</b> declined your invite to <b>${escHtml(n.title)}</b>.`],
     left: (n) => ['fa-door-open', `<b>@${escHtml(n.who)}</b> left <b>${escHtml(n.title)}</b>.`],
     kicked: (n) => ['fa-door-closed', `The host removed you from <b>${escHtml(n.title)}</b>. Your copy of the chat stays on this site.`],
+    announcement: (n) => ['fa-heart', escHtml(n.title)],
     ended: (n) => ['fa-flag-checkered', `<b>@${escHtml(n.who)}</b> ended <b>${escHtml(n.title)}</b>. Your copy of the chat stays on this site.`],
 };
 const MP_PRIVACY = `<div class="nimo-mail-privacy"><b><i class="fa-solid fa-triangle-exclamation"></i> Multiplayer isn't end-to-end encrypted.</b>

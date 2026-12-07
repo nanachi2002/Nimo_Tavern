@@ -124,6 +124,8 @@ async function verifyAuth(authHex, salt, stored) {
 function fakeSalt(usernameLc, kind) { return crypto.createHmac('sha256', CFG.secret).update(kind + ':' + usernameLc).digest().subarray(0, 16); }
 
 const KDF = { alg: 'argon2id', m: 65536, t: 3, p: 1 };
+// Always answer with the same key order: Postgres JSONB reorders keys, which used to reveal which usernames exist.
+const kdfOut = (k) => ({ alg: k.alg, m: k.m, t: k.t, p: k.p });
 function validKdf(k) { return k && k.alg === 'argon2id' && Number.isInteger(k.m) && k.m >= 19456 && k.m <= 1048576 && Number.isInteger(k.t) && k.t >= 2 && k.t <= 10 && k.p === 1; }
 
 // Multiplayer lives on its own subdomain (play.<site>): a separate browser origin, so extensions installed on the
@@ -193,12 +195,12 @@ auth.post('/prelogin', limit('prelogin', 30, 60_000), jsonSmall, wrap(async (req
     const u = String(req.body?.username || '');
     if (!USERNAME_RE.test(u)) return res.status(400).json({ error: 'Invalid username' });
     const { rows } = await pool.query('SELECT salt_pw, kdf FROM users WHERE username_lc = $1', [u.toLowerCase()]);
-    if (rows[0]) return res.json({ salt: rows[0].salt_pw.toString('base64'), kdf: rows[0].kdf });
+    if (rows[0]) return res.json({ salt: rows[0].salt_pw.toString('base64'), kdf: kdfOut(rows[0].kdf) });
     // Account imported from the old SillyTavern instance, not claimed yet.
     const { rows: leg } = await pool.query('SELECT st_salt FROM legacy_accounts WHERE username_lc = $1 AND claimed_user IS NULL', [u.toLowerCase()]);
-    if (leg[0]) return res.json({ salt: fakeSalt(u.toLowerCase(), 'pw').toString('base64'), kdf: KDF, legacy: { salt: leg[0].st_salt } });
+    if (leg[0]) return res.json({ salt: fakeSalt(u.toLowerCase(), 'pw').toString('base64'), kdf: kdfOut(KDF), legacy: { salt: leg[0].st_salt } });
     // Unknown users get a stable fake salt so the endpoint doesn't reveal who has an account.
-    res.json({ salt: fakeSalt(u.toLowerCase(), 'pw').toString('base64'), kdf: KDF });
+    res.json({ salt: fakeSalt(u.toLowerCase(), 'pw').toString('base64'), kdf: kdfOut(KDF) });
 }));
 
 auth.post('/register', limit('register', 5, 3600_000), jsonSmall, wrap(async (req, res) => {
@@ -411,6 +413,17 @@ app.post('/api/nimo/legacy/finish', requireClientHeader, requireSession, wrap(as
     res.json({ ok: true });
 }));
 
+// Plaintext imports must not linger: anything not claimed and finished within LEGACY_DAYS (default 30) is deleted,
+// claimed-but-unfinished ones included. The operator keeps an offline encrypted copy if they want one.
+const LEGACY_DAYS = Number(env('LEGACY_DAYS', 30));
+async function expireLegacy() {
+    const { rows } = await pool.query('DELETE FROM legacy_accounts WHERE created_at < now() - make_interval(days => $1) RETURNING archive', [LEGACY_DAYS]);
+    for (const r of rows) fs.rmSync(path.join(LEGACY_DIR, path.basename(r.archive)), { force: true });
+    if (rows.length) console.log(`[nimotavern] expired ${rows.length} unclaimed legacy import(s)`);
+}
+expireLegacy().catch((e) => console.error('[nimotavern] legacy expiry:', e?.message?.slice(0, 200)));
+setInterval(() => expireLegacy().catch((e) => console.error('[nimotavern] legacy expiry:', e?.message?.slice(0, 200))), 3600_000).unref();
+
 app.use('/api/nimo/auth', auth);
 
 // ---------------------------------------------------------------------------
@@ -446,6 +459,23 @@ blobs.post('/fetch', express.json({ limit: '64kb' }), wrap(async (req, res) => {
     res.setHeader('Content-Type', 'application/octet-stream');
     res.setHeader('Cache-Control', 'no-store');
     res.end(Buffer.concat(parts));
+}));
+
+// Blob kinds, set by the browser (the server can't see inside a blob): only used to decide what the nightly
+// backup keeps. d = data (chats, characters, personas, settings...), m = media (images, sprites, backgrounds),
+// s = secrets (API keys), c = copies (SillyTavern's own chat backups). NULL = not labelled yet (backed up).
+// A blob id is HMAC(path), so a blob's kind never changes; the browser labels new blobs right after uploading them.
+const BLOB_KIND = /^[dmsc]$/;
+
+blobs.post('/kinds', express.json({ limit: '512kb' }), wrap(async (req, res) => {
+    const given = req.body?.kinds && typeof req.body.kinds === 'object' ? Object.entries(req.body.kinds) : [];
+    const pairs = given.filter(([id, k]) => BLOB_ID.test(id) && BLOB_KIND.test(String(k))).slice(0, 5000);
+    if (!pairs.length) return res.json({ updated: 0 });
+    const { rowCount } = await pool.query(
+        `UPDATE blobs b SET kind = v.kind FROM unnest($2::text[], $3::text[]) AS v(id, kind)
+         WHERE b.user_id = $1 AND b.id = v.id AND b.kind IS DISTINCT FROM v.kind`,
+        [req.session.userId, pairs.map((p) => p[0]), pairs.map((p) => String(p[1]))]);
+    res.json({ updated: rowCount });
 }));
 
 const MAX_BLOB = 64 * 1024 * 1024;
@@ -572,7 +602,8 @@ app.get('/api/nimo/announcements', wrap(async (_req, res) => {
     res.json({ items: rows.map((r) => ({ id: Number(r.id), title: r.title, body: r.body, created: r.created_at })) });
 }));
 app.use('/api/nimo/mp', createRoutes({ engine: mpEngine, requireSession, requireClientHeader, limit, wrap }));
-app.use('/api/nimo/lfm', createLfmRoutes({ requireSession, limit, wrap, secret: CFG.secret, upstream: env('LFM_URL', 'http://127.0.0.1:8080') }));
+// NimoLFM is opt-in: only when LFM_URL points at the model server (production doesn't set it right now).
+if (env('LFM_URL', '')) app.use('/api/nimo/lfm', createLfmRoutes({ requireSession, limit, wrap, secret: CFG.secret, upstream: env('LFM_URL') }));
 setInterval(() => mpEngine.housekeeping().catch((e) => console.error('[nimotavern] mp housekeeping:', e?.message?.slice(0, 200))), 60_000).unref();
 
 // ---------------------------------------------------------------------------
@@ -671,9 +702,9 @@ function buildDefaultsBundle() {
     // NimoTavern Multiplayer, served to SillyTavern as a global third-party extension (in memory, never per user).
     const mpDir = path.join(NIMO_DIST, 'nimo/mp');
     if (fs.existsSync(mpDir)) for (const f of fs.readdirSync(mpDir)) files.push({ path: 'nimo-multiplayer/' + f, vfs: '/public/scripts/extensions/third-party/nimo-multiplayer/' + f, text: fs.readFileSync(path.join(mpDir, f), 'utf8') });
-    // NimoLFM (free roleplay model connector), served the same way.
+    // NimoLFM (free roleplay model connector), served the same way, only when it's built (NIMO_LFM=1) and enabled (LFM_URL).
     const lfmDir = path.join(NIMO_DIST, 'nimo/lfm');
-    if (fs.existsSync(lfmDir)) for (const f of fs.readdirSync(lfmDir)) files.push({ path: 'nimo-lfm/' + f, vfs: '/public/scripts/extensions/third-party/nimo-lfm/' + f, text: fs.readFileSync(path.join(lfmDir, f), 'utf8') });
+    if (env('LFM_URL', '') && fs.existsSync(lfmDir)) for (const f of fs.readdirSync(lfmDir)) files.push({ path: 'nimo-lfm/' + f, vfs: '/public/scripts/extensions/third-party/nimo-lfm/' + f, text: fs.readFileSync(path.join(lfmDir, f), 'utf8') });
     // NimoTavern RPG mode, served the same way (everything it stores lives in the user's encrypted chats and settings).
     const rpgDir = path.join(NIMO_DIST, 'nimo/rpg');
     if (fs.existsSync(rpgDir)) for (const f of fs.readdirSync(rpgDir)) files.push({ path: 'nimo-rpg/' + f, vfs: '/public/scripts/extensions/third-party/nimo-rpg/' + f, text: fs.readFileSync(path.join(rpgDir, f), 'utf8') });
