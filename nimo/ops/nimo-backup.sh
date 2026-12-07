@@ -35,8 +35,8 @@ mkdir -p "$WORK"
 STAMP=$(date +%Y-%m-%d_%H%M)
 NAME="nimotavern-$STAMP.dump.zst.age"
 FILE="$WORK/$NAME.partial"
-TMP=$(mktemp -d "$WORK/.tmp-XXXXXX")
-chown postgres "$TMP"
+# Scratch space the postgres user can write to (private 0700 dir, removed on exit).
+TMP=$(su postgres -c "mktemp -d /var/tmp/nimo-backup.XXXXXX")
 cleanup() { rm -rf "$TMP"; rm -f "$WORK"/*.partial; [ -n "${HOLD_PID:-}" ] && kill "$HOLD_PID" 2>/dev/null || true; }
 trap 'log "FAILED (line $LINENO) - existing backups in R2 were left untouched"; cleanup' ERR
 trap cleanup EXIT
