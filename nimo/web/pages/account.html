@@ -1,11 +1,16 @@
 <!--TITLE Account · NimoTavern -->
-<!--NAV <a class="menu_button primary" href="/"><i class="fa-solid fa-door-open"></i> Back to my tavern</a> -->
+<!--NAV <a class="menu_button" href="#announcements"><i class="fa-solid fa-bullhorn"></i> Announcements</a> <a class="menu_button" href="#mailbox"><i class="fa-solid fa-envelope"></i> Inbox</a> <a class="menu_button primary" href="/"><i class="fa-solid fa-door-open"></i> Back to my tavern</a> -->
 <!--HEAD <script type="module" src="/nimo/js/nimo-account.js"></script> -->
 <main class="nimo-wrap" style="max-width:720px">
     <section class="nimo-section nimo-glass">
         <h2><i class="fa-solid fa-user nimo-quote"></i> <span id="acc-name">Account</span></h2>
         <p class="nimo-muted" id="acc-info">Loading…</p>
         <div class="nimo-strength" style="height:8px"><div id="quota-bar" style="background:var(--SmartThemeUnderlineColor)"></div></div>
+    </section>
+
+    <section class="nimo-section nimo-glass" id="announcements">
+        <h2><i class="fa-solid fa-bullhorn nimo-quote"></i> Nimo Announcements <span class="nimo-mail-count" id="ann-count" hidden></span></h2>
+        <div id="ann-list"><p class="nimo-muted">Loading…</p></div>
     </section>
 
     <section class="nimo-section nimo-glass" id="mailbox">

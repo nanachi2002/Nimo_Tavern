@@ -1,6 +1,26 @@
 // Injected at the very top of SillyTavern's index.html.
 // Makes sure the NimoTavern Service Worker controls the page and the tavern is unlocked,
 // and wires SillyTavern's Account / Logout buttons to NimoTavern.
+
+// iOS Safari can't hand a streamed FormData body to the Service Worker, so uploads (characters, avatars,
+// backgrounds...) failed there. For same-origin requests, serialize the FormData into a plain multipart body first.
+(function () {
+    const origFetch = window.fetch.bind(window);
+    window.fetch = async function (input, init) {
+        if (init?.body instanceof FormData) {
+            let sameOrigin = false;
+            try { sameOrigin = new URL(typeof input === 'string' ? input : input?.url || '', location.href).origin === location.origin; } catch { }
+            if (sameOrigin) {
+                const encoded = new Response(init.body);
+                const headers = new Headers(init.headers || {});
+                headers.set('Content-Type', encoded.headers.get('Content-Type'));
+                init = { ...init, headers, body: await encoded.arrayBuffer() };
+            }
+        }
+        return origFetch(input, init);
+    };
+})();
+
 (function () {
     const goLogin = () => location.replace('/login?next=' + encodeURIComponent(location.pathname));
 
@@ -167,7 +187,7 @@
 
     document.addEventListener('DOMContentLoaded', () => {
         const style = document.createElement('style');
-        style.textContent = '#logout_button,#account_button,#nimo_wiki_button,#nimo_stats_button{display:flex !important}#admin_button{display:none !important}';
+        style.textContent = '#logout_button,#account_button,#nimo_wiki_button,#nimo_stats_button,#nimo_inbox_button{display:flex !important}#nimo_inbox_button{position:relative}#admin_button{display:none !important}';
         document.head.append(style);
         const acct = document.getElementById('account_button');
         if (acct) {
@@ -180,6 +200,14 @@
             wiki.title = 'NimoTavern Wiki: guides for every feature, and how your privacy is protected';
             wiki.innerHTML = '<i class="fa-fw fa-solid fa-book-open"></i><span>Wiki</span>';
             acct.after(wiki);
+            // Inbox button: multiplayer invites and announcements, on the Account page (the mailbox lives on the play site).
+            const inbox = document.createElement('a');
+            inbox.id = 'nimo_inbox_button';
+            inbox.className = 'margin0 menu_button_icon menu_button';
+            inbox.href = PLAY ? '/account#mailbox' : playUrl() + '/account#mailbox';
+            inbox.title = 'Your inbox: multiplayer invites and news';
+            inbox.innerHTML = '<i class="fa-fw fa-solid fa-envelope"></i><span>Inbox</span>';
+            acct.after(inbox);
             // Statistics panel: shown only if the server says this account is the admin (the server enforces it too).
             fetch('/api/nimo/auth/me', { credentials: 'same-origin' }).then(r => r.ok ? r.json() : null).then((me) => {
                 if (!me?.admin) return;
@@ -196,7 +224,7 @@
         async function refreshBadge() {
             let n = 0;
             try { const r = await fetch('/api/nimo/mp/inbox/count', { credentials: 'same-origin' }); if (r.ok) n = (await r.json()).n || 0; } catch { return; }
-            for (const host of [document.querySelector('#user-settings-button .drawer-toggle'), document.getElementById('account_button')]) {
+            for (const host of [document.querySelector('#user-settings-button .drawer-toggle'), document.getElementById('account_button'), document.getElementById('nimo_inbox_button')]) {
                 if (!host) continue;
                 let b = host.querySelector(':scope > .nimo-badge');
                 if (!n) { b?.remove(); continue; }

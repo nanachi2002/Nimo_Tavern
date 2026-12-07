@@ -149,3 +149,12 @@ CREATE TABLE IF NOT EXISTS mp_blocks (
     blocked_id   BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     PRIMARY KEY (user_id, blocked_id)
 );
+
+-- News from the Nimo team, shown on the Account page. Public text written by the operator (as the postgres role);
+-- the app only reads it (production grants the app role SELECT only).
+CREATE TABLE IF NOT EXISTS announcements (
+    id          BIGSERIAL PRIMARY KEY,
+    title       TEXT NOT NULL,
+    body        TEXT NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);

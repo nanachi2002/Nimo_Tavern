@@ -169,7 +169,7 @@ extensionsOverride.post('/install', async (req, res) => {
         vfs.mkdirSync(root, { recursive: true });
         const folder = sanitize(src.sub ? src.sub.split('/').filter(Boolean).pop() : src.repo);
         if (!folder || folder.startsWith('.')) throw new InstallError('Could not work out a folder name for this extension.');
-        if (folder === 'nimo-multiplayer') throw new InstallError('That name is reserved.');
+        if (folder === 'nimo-multiplayer' || folder === 'nimo-rpg') throw new InstallError('That name is reserved.');
         if (vfs.existsSync(path.join(root, folder))) throw new InstallError(`An extension named "${folder}" is already installed.`, 409);
         const { manifest, dir } = await installInto(root, folder, src);
         const { version, author, display_name } = manifest;

@@ -15,7 +15,8 @@ export function buildWiki() {
     fs.mkdirSync(out, { recursive: true });
     const partial = (n) => fs.readFileSync(path.join(dir, '_partials', n + '.html'), 'utf8');
 
-    const pages = fs.readdirSync(dir).filter(f => /^\d+-.*\.html$/.test(f)).sort().map((f) => {
+    // The NimoLFM page only ships with NimoLFM itself (NIMO_LFM=1, see build.mjs).
+    const pages = fs.readdirSync(dir).filter(f => /^\d+-.*\.html$/.test(f) && (process.env.NIMO_LFM === '1' || !/-nimolfm\.html$/.test(f))).sort().map((f) => {
         let src = fs.readFileSync(path.join(dir, f), 'utf8');
         const take = (k) => {
             const m = src.match(new RegExp('<!--' + k + ' ([\\s\\S]*?) -->\\r?\\n?'));
