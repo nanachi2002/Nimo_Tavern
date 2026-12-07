@@ -1,0 +1,15 @@
+#!/bin/bash
+# Nightly dump of the nimotavern DB. Keeps 7 daily, 4 weekly (Sundays), 3 monthly (1st).
+set -euo pipefail
+D=/var/backups/nimotavern
+umask 077
+ts=$(date +%Y%m%d-%H%M%S)
+tmp="$D/.tmp-$ts"
+pg_dump -Fc -Z0 -d nimotavern -f "$tmp"
+pg_restore -l "$tmp" >/dev/null          # sanity check: archive is readable
+mv "$tmp" "$D/daily-$ts.dump"
+[ "$(date +%u)" = 7 ] && cp "$D/daily-$ts.dump" "$D/weekly-$ts.dump"
+[ "$(date +%d)" = 01 ] && cp "$D/daily-$ts.dump" "$D/monthly-$ts.dump"
+for p in "daily 7" "weekly 4" "monthly 3"; do set -- $p
+  { ls -1t "$D"/$1-*.dump 2>/dev/null || true; } | tail -n +$(($2+1)) | xargs -r rm -f
+done

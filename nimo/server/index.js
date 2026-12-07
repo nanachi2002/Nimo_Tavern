@@ -413,6 +413,17 @@ app.post('/api/nimo/legacy/finish', requireClientHeader, requireSession, wrap(as
     res.json({ ok: true });
 }));
 
+// Plaintext imports must not linger: anything not claimed and finished within LEGACY_DAYS (default 30) is deleted,
+// claimed-but-unfinished ones included. The operator keeps an offline encrypted copy if they want one.
+const LEGACY_DAYS = Number(env('LEGACY_DAYS', 30));
+async function expireLegacy() {
+    const { rows } = await pool.query('DELETE FROM legacy_accounts WHERE created_at < now() - make_interval(days => $1) RETURNING archive', [LEGACY_DAYS]);
+    for (const r of rows) fs.rmSync(path.join(LEGACY_DIR, path.basename(r.archive)), { force: true });
+    if (rows.length) console.log(`[nimotavern] expired ${rows.length} unclaimed legacy import(s)`);
+}
+expireLegacy().catch((e) => console.error('[nimotavern] legacy expiry:', e?.message?.slice(0, 200)));
+setInterval(() => expireLegacy().catch((e) => console.error('[nimotavern] legacy expiry:', e?.message?.slice(0, 200))), 3600_000).unref();
+
 app.use('/api/nimo/auth', auth);
 
 // ---------------------------------------------------------------------------
@@ -448,6 +459,23 @@ blobs.post('/fetch', express.json({ limit: '64kb' }), wrap(async (req, res) => {
     res.setHeader('Content-Type', 'application/octet-stream');
     res.setHeader('Cache-Control', 'no-store');
     res.end(Buffer.concat(parts));
+}));
+
+// Blob kinds, set by the browser (the server can't see inside a blob): only used to decide what the nightly
+// backup keeps. d = data (chats, characters, personas, settings...), m = media (images, sprites, backgrounds),
+// s = secrets (API keys), c = copies (SillyTavern's own chat backups). NULL = not labelled yet (backed up).
+// A blob id is HMAC(path), so a blob's kind never changes; the browser labels new blobs right after uploading them.
+const BLOB_KIND = /^[dmsc]$/;
+
+blobs.post('/kinds', express.json({ limit: '512kb' }), wrap(async (req, res) => {
+    const given = req.body?.kinds && typeof req.body.kinds === 'object' ? Object.entries(req.body.kinds) : [];
+    const pairs = given.filter(([id, k]) => BLOB_ID.test(id) && BLOB_KIND.test(String(k))).slice(0, 5000);
+    if (!pairs.length) return res.json({ updated: 0 });
+    const { rowCount } = await pool.query(
+        `UPDATE blobs b SET kind = v.kind FROM unnest($2::text[], $3::text[]) AS v(id, kind)
+         WHERE b.user_id = $1 AND b.id = v.id AND b.kind IS DISTINCT FROM v.kind`,
+        [req.session.userId, pairs.map((p) => p[0]), pairs.map((p) => String(p[1]))]);
+    res.json({ updated: rowCount });
 }));
 
 const MAX_BLOB = 64 * 1024 * 1024;

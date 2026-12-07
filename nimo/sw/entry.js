@@ -107,6 +107,7 @@ async function boot() {
     nimoState.ready = true;
     vfs.listeners.add(scheduleFlush);
     startPeriodicSync();
+    store.labelAll(); // background: tells the server which blobs are media/secrets so backups can skip them
 }
 
 // Multiplayer moved to its own site (play.*), where extensions can't run. Copies of multiplayer chats that were

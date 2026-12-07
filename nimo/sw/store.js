@@ -45,6 +45,22 @@ const metaPut = (k, v) => tx('meta', 'readwrite', s => s.put(v, k));
 
 export function closeCache() { if (db) { db.close(); db = null; } }
 
+// ---- blob kinds: the server can't see inside blobs, so the browser tells it what kind each one is. Only the nightly
+// backup uses this: it keeps data (chats, characters, personas, settings, lorebooks...) and skips media (images,
+// sprites, backgrounds), secrets (API keys) and copies (SillyTavern's own chat backups).
+const MEDIA_DIRS = /^(thumbnails|User Avatars|user\/images|backgrounds|assets)\//;
+const MEDIA_EXT = /\.(png|jpe?g|webp|gif|avif|bmp|svg|ico|mp3|wav|ogg|m4a|flac|mp4|webm|mov|mkv)$/i;
+export function blobKind(p) {
+    const rel = String(p).replace(/^\/data\/default-user\//, '');
+    if (rel === 'secrets.json') return 's';
+    if (rel.startsWith('backups/')) return 'c';
+    if (MEDIA_DIRS.test(rel)) return 'm';
+    // Character cards are PNGs that carry the character itself: keep them. Their sprite folders are media.
+    if (/^characters\/[^/]+$/.test(rel)) return 'd';
+    if (rel.startsWith('characters/')) return 'm';
+    return MEDIA_EXT.test(rel) ? 'm' : 'd';
+}
+
 // ---- blob format: [u32 headerLen][header JSON][payload]; header {p, m, b, r?, s?, z?}
 const COMPRESSIBLE = /\.(json|jsonl|txt|md|css|yaml|yml|html|js|csv)$/i;
 
@@ -82,6 +98,24 @@ export class Store {
         // browser's encrypted local cache only, so nothing from a multiplayer session can ever reach the shared
         // storage that extensions on the main site can read.
         this.localOnly = !!keys.localOnly;
+        this.kindSent = new Set(); // blob ids whose kind the server already has (this session)
+    }
+
+    /** Tell the server the kind of these blobs (see blobKind). Best effort: a failure only affects backups. */
+    async sendKinds(entries) {
+        const todo = entries.filter(([id]) => !this.kindSent.has(id));
+        for (let i = 0; i < todo.length; i += 2000) {
+            const chunk = todo.slice(i, i + 2000);
+            const r = await this.api('/blobs/kinds', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kinds: Object.fromEntries(chunk.map(([id, p]) => [id, blobKind(p)])) }) });
+            if (!r.ok) throw new Error('Labelling failed: ' + r.status);
+            for (const [id] of chunk) this.kindSent.add(id);
+        }
+    }
+
+    /** Label every blob of this account (once per unlock; the server only writes the ones that changed). */
+    labelAll() {
+        if (this.localOnly) return Promise.resolve();
+        return this.sendKinds([...this.pathById]).catch((e) => console.warn('[nimo] blob labels', e));
     }
 
     async id(p) {
@@ -243,6 +277,7 @@ export class Store {
         if (!r.ok) throw new Error('Upload failed: ' + r.status);
         const { seqs, cursor, prev } = await r.json();
         for (const b of batch) { this.pathById.set(b.id, b.p); await cachePut(b.id, { seq: seqs[b.id], data: b.sealed }); }
+        this.sendKinds(batch.map((b) => [b.id, b.p])).catch((e) => console.warn('[nimo] blob labels', e));
         this.uploadedBytes = (this.uploadedBytes || 0) + body.length;
         this.onUpload?.(this.uploadedBytes);
         // Only advance the cursor if nobody else wrote in between (otherwise the next pull catches up).

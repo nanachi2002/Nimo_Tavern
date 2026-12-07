@@ -13,6 +13,7 @@
             <li><b>Salts and a hash of your login proof.</b> The login proof is derived from your password in your browser (Argon2id, 64 MiB). The server hashes it again (scrypt). Your password itself is never sent.</li>
             <li><b>Your data key, encrypted twice</b>: once with a key derived from your password, once with a key derived from your recovery phrase. Neither of those keys ever reaches the server.</li>
             <li><b>Encrypted blobs</b>: each file (chat, character, setting, API keys…) is compressed and encrypted with AES-256-GCM. Blobs are named with an HMAC, so even file names and folder structure are hidden. We can see how many blobs you have and their sizes.</li>
+            <li><b>A one-letter label per blob</b>: your browser marks each blob as data, media (a picture or sound), API keys, or a chat-backup copy. It doesn't say which file it is or what's in it. We use it so the nightly offsite backup keeps your chats, characters and personas but leaves out pictures and API keys.</li>
             <li><b>Session tokens</b>, stored hashed. They expire after 30 days.</li>
         </ul>
         <h2>What the server never stores</h2>

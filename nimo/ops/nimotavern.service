@@ -1,0 +1,25 @@
+[Unit]
+Description=NimoTavern (privacy-first SillyTavern)
+After=network.target postgresql.service
+Requires=postgresql.service
+
+[Service]
+User=nimotavern
+Group=nimotavern
+WorkingDirectory=/opt/nimotavern/app/nimo/server
+EnvironmentFile=/etc/nimotavern.env
+ExecStart=/usr/bin/node index.js
+Restart=always
+RestartSec=2
+StandardOutput=journal
+StandardError=journal
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadOnlyPaths=/opt/nimotavern
+ReadWritePaths=/var/lib/nimotavern/legacy
+MemoryMax=2G
+
+[Install]
+WantedBy=multi-user.target
