@@ -20,7 +20,6 @@ nimoState.play = PLAY;
 let appModule = null; // lazily imported so the SW installs fast
 let store = null;
 let bootPromise = null;
-let bootError = null;
 
 self.addEventListener('install', (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener('activate', (e) => {
@@ -104,7 +103,7 @@ async function boot() {
     const warm = [];
     for (const [p, e] of vfs.files) if (!e.data && e.ref && /^\/data\/default-user\/(characters|User Avatars)\//.test(p)) warm.push(p);
     await vfs.resolveRefs(warm).catch(() => { }); mark('warm');
-    await store.flush(); mark(`flush`);
+    await store.flush(); mark('flush');
     nimoState.ready = true;
     vfs.listeners.add(scheduleFlush);
     startPeriodicSync();
@@ -163,9 +162,8 @@ async function bootWithRetry() {
 
 function ensureBooted() {
     if (!bootPromise) {
-        bootError = null;
         // A lock still running (it flushes, resets memory and may wipe the keys) must finish before a new boot.
-        bootPromise = locking.then(bootWithRetry).catch((e) => { bootError = e; bootPromise = null; resetMemory(); throw e; });
+        bootPromise = locking.then(bootWithRetry).catch((e) => { bootPromise = null; resetMemory(); throw e; });
     }
     return bootPromise;
 }
@@ -466,7 +464,7 @@ async function handleStatic(request) {
 //    tavern's API: only plain GET navigations to user files are allowed.
 //  * Anything the SW serves as a document (a user file opened in a tab) is sandboxed with a strict CSP,
 //    so an .html/.svg smuggled in by a character card can't run script on our origin.
-const DOC_CSP = "sandbox; default-src 'none'; img-src 'self' data: blob:; media-src 'self' data: blob:; style-src 'unsafe-inline'; font-src 'self' data:";
+const DOC_CSP = 'sandbox; default-src \'none\'; img-src \'self\' data: blob:; media-src \'self\' data: blob:; style-src \'unsafe-inline\'; font-src \'self\' data:';
 const NAV_ALLOWED = ['/backgrounds/', '/characters/', '/User%20Avatars/', '/User Avatars/', '/assets/', '/user/images/', '/user/files/'];
 const isDocumentRequest = (r) => r.mode === 'navigate' || ['document', 'iframe', 'frame', 'object', 'embed'].includes(r.destination);
 

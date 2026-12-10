@@ -46,6 +46,22 @@ module.exports = {
             },
         },
         {
+            // NimoTavern: ES modules for the browser, the Service Worker and the Node server
+            files: ['nimo/**/*.js', 'nimo/**/*.mjs'],
+            env: {
+                browser: true,
+                serviceworker: true,
+                node: true,
+            },
+            parserOptions: {
+                sourceType: 'module',
+            },
+            globals: {
+                globalThis: 'readonly',
+                __NIMO_BUILD__: 'readonly',
+            },
+        },
+        {
             // Browser-side files
             files: ['public/**/*.js'],
             env: {
