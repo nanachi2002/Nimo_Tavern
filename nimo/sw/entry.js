@@ -361,12 +361,16 @@ async function preloadTokenizer(url) {
 
 // Safe mode (/?nimo-safe=1): the page's own extensions are listed but their code and styles aren't served, so a
 // broken extension that hangs SillyTavern's start-up can be removed from Extensions > Manage. Per tab: it follows
-// the address of the page that makes the request.
-function isSafeMode(request) {
-    try { return new URL(request.referrer || request.url).searchParams.get('nimo-safe') === '1'; } catch { return false; }
+// the address of the page that makes the request (the site sends no Referer, so ask the client itself).
+async function isSafeMode(clientId) {
+    if (!clientId) return false;
+    try {
+        const client = await self.clients.get(clientId);
+        return !!client && new URL(client.url).searchParams.get('nimo-safe') === '1';
+    } catch { return false; }
 }
 
-async function handleApp(request) {
+async function handleApp(request, clientId) {
     try { await ensureBooted(); } catch (e) {
         if (e.locked) return json(401, { error: 'locked', nimo: 'login-required' });
         return json(503, { error: 'NimoTavern failed to start: ' + e.message });
@@ -375,7 +379,7 @@ async function handleApp(request) {
     const headers = {};
     request.headers.forEach((v, k) => { headers[k] = v; });
     delete headers['x-nimo-safe'];
-    if (isSafeMode(request)) headers['x-nimo-safe'] = '1';
+    if (await isSafeMode(clientId)) headers['x-nimo-safe'] = '1';
     const { body, file, bad } = await parseBody(request);
     if (bad) return new Response('Bad JSON', { status: 400 });
     await preloadTokenizer(url);
@@ -509,7 +513,7 @@ self.addEventListener('fetch', (event) => {
     }
     if (p.startsWith('/api/nimo-local/')) { event.respondWith(handleLocal(request).then((r) => harden(r, false))); return; }
     if (isAppPath(p)) {
-        event.respondWith(handleApp(request).then((r) => harden(r, isDoc)).then((r) => {
+        event.respondWith(handleApp(request, event.clientId).then((r) => harden(r, isDoc)).then((r) => {
             // Make sure writes are encrypted+uploaded even if the SW would otherwise be stopped.
             if (store && vfs.dirty.size) event.waitUntil(store.flush().then(broadcastPending)); // upload right away; flushes are serialized so bursts batch up
             return r;
