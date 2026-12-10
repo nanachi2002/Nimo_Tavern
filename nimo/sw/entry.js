@@ -359,6 +359,13 @@ async function preloadTokenizer(url) {
     if (paths.length) await vfs.resolveRefs(paths).catch((e) => console.warn('[nimo] tokenizer preload failed', e));
 }
 
+// Safe mode (/?nimo-safe=1): the page's own extensions are listed but their code and styles aren't served, so a
+// broken extension that hangs SillyTavern's start-up can be removed from Extensions > Manage. Per tab: it follows
+// the address of the page that makes the request.
+function isSafeMode(request) {
+    try { return new URL(request.referrer || request.url).searchParams.get('nimo-safe') === '1'; } catch { return false; }
+}
+
 async function handleApp(request) {
     try { await ensureBooted(); } catch (e) {
         if (e.locked) return json(401, { error: 'locked', nimo: 'login-required' });
@@ -367,6 +374,8 @@ async function handleApp(request) {
     const url = new URL(request.url);
     const headers = {};
     request.headers.forEach((v, k) => { headers[k] = v; });
+    delete headers['x-nimo-safe'];
+    if (isSafeMode(request)) headers['x-nimo-safe'] = '1';
     const { body, file, bad } = await parseBody(request);
     if (bad) return new Response('Bad JSON', { status: 400 });
     await preloadTokenizer(url);

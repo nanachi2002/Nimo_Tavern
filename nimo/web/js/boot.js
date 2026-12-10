@@ -53,6 +53,14 @@
     }
     sessionStorage.removeItem('nimo-reloaded');
     startupWatchdog();
+    if (new URLSearchParams(location.search).get('nimo-safe') === '1') {
+        document.addEventListener('DOMContentLoaded', () => {
+            const b = document.createElement('div');
+            b.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:2147483646;padding:6px 10px;background:#7a4b00;color:#fff;font:13px/1.4 sans-serif;text-align:center';
+            b.innerHTML = 'Safe mode: your extensions are off. Remove the broken one in Extensions → Manage extensions, then <a href="/" style="color:#fff;text-decoration:underline">reload normally</a>.';
+            document.body.append(b);
+        });
+    }
 
     // When SillyTavern stays on its "Initializing…" splash, say what it is still waiting for (pending requests,
     // errors), so a user on a phone without a console can send a screenshot instead of "it's stuck".
@@ -96,7 +104,10 @@
             }
             const now = Date.now();
             const waits = [...pending.values()].map((p) => `  ${Math.round((now - p.since) / 1000)}s  ${p.what}`).join('\n') || '  (no request pending)';
-            box.textContent = `Still starting after ${Math.round((now - started) / 1000)}s. Please screenshot this for the admin.\n`
+            if (!box.querySelector('a')) {
+                box.innerHTML = '<div></div><a href="/?nimo-safe=1" style="display:inline-block;margin-top:8px;padding:6px 10px;border-radius:6px;background:#456;color:#fff;text-decoration:none">Start without my extensions</a>';
+            }
+            box.firstChild.textContent = `Still starting after ${Math.round((now - started) / 1000)}s. Please screenshot this for the admin.\n`
                 + `${navigator.userAgent}\nService worker: ${navigator.serviceWorker.controller ? 'active' : 'none'} · build ${window.nimoStatus?.build || '?'}\n`
                 + `Waiting for:\n${waits}\nErrors:\n${errors.map((e) => '  ' + e).join('\n') || '  (none)'}`;
         }, 2000);

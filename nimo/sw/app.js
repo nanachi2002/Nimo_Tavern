@@ -10,7 +10,7 @@ import express from './shims/express.js';
 import { vfs } from './vfs.js';
 import { nimoState } from './state.js';
 import { USER_DIRECTORY_TEMPLATE } from '../../src/constants.js';
-import { setConfigFilePath } from '../../src/util.js';
+import '../../src/util.js'; // loaded for its side effects (config path setup happens elsewhere)
 
 import { router as movingUIRouter } from '../../src/endpoints/moving-ui.js';
 import { router as imagesRouter } from '../../src/endpoints/images.js';
@@ -133,7 +133,10 @@ const globalExt = staticFrom(() => '/public/scripts/extensions/third-party');
 app.get('/scripts/extensions/third-party/*', (req, res, next) => {
     const rel = decodeURIComponent(req.params[0] || '');
     const own = path.normalize(path.join(req.user.directories.extensions, rel));
-    return (vfs.existsSync(own) ? userExt : globalExt)(req, res, next);
+    if (!vfs.existsSync(own)) return globalExt(req, res, next);
+    // Safe mode: only manifests, so the extension still shows up (and can be deleted) but none of its code runs.
+    if (req.headers['x-nimo-safe'] === '1' && path.basename(own) !== 'manifest.json') return res.sendStatus(404);
+    return userExt(req, res, next);
 });
 
 app.get('/csrf-token', (_req, res) => res.json({ token: 'disabled' }));
