@@ -59,6 +59,7 @@ module.exports = {
             globals: {
                 globalThis: 'readonly',
                 __NIMO_BUILD__: 'readonly',
+                __ST_VERSION__: 'readonly',
             },
         },
         {

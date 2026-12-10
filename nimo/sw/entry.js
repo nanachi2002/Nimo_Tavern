@@ -359,7 +359,18 @@ async function preloadTokenizer(url) {
     if (paths.length) await vfs.resolveRefs(paths).catch((e) => console.warn('[nimo] tokenizer preload failed', e));
 }
 
-async function handleApp(request) {
+// Safe mode (/?nimo-safe=1): the page's own extensions are listed but their code and styles aren't served, so a
+// broken extension that hangs SillyTavern's start-up can be removed from Extensions > Manage. Per tab: it follows
+// the address of the page that makes the request (the site sends no Referer, so ask the client itself).
+async function isSafeMode(clientId) {
+    if (!clientId) return false;
+    try {
+        const client = await self.clients.get(clientId);
+        return !!client && new URL(client.url).searchParams.get('nimo-safe') === '1';
+    } catch { return false; }
+}
+
+async function handleApp(request, clientId) {
     try { await ensureBooted(); } catch (e) {
         if (e.locked) return json(401, { error: 'locked', nimo: 'login-required' });
         return json(503, { error: 'NimoTavern failed to start: ' + e.message });
@@ -367,6 +378,8 @@ async function handleApp(request) {
     const url = new URL(request.url);
     const headers = {};
     request.headers.forEach((v, k) => { headers[k] = v; });
+    delete headers['x-nimo-safe'];
+    if (await isSafeMode(clientId)) headers['x-nimo-safe'] = '1';
     const { body, file, bad } = await parseBody(request);
     if (bad) return new Response('Bad JSON', { status: 400 });
     await preloadTokenizer(url);
@@ -412,7 +425,7 @@ async function handleLocal(request) {
         try { keys = await loadKeys({ strict: true }); } catch { keys = { encKey: true }; } // read failed: let the boot retry it
         if (!keys?.encKey) return json(200, { unlocked: false });
         try { await ensureBooted(); } catch (e) { return json(200, { unlocked: false, error: e.message }); }
-        return json(200, { unlocked: true, ready: nimoState.ready, username: nimoState.username, relayEnabled: nimoState.relayEnabled, relayAlways: nimoState.relayAlways, optimizeImages: nimoState.optimizeImages, extensionsConsent: !!nimoState.extensionsConsent, play: PLAY, quota: store?.quota, pending: vfs.dirty.size });
+        return json(200, { unlocked: true, build: BUILD, ready: nimoState.ready, username: nimoState.username, relayEnabled: nimoState.relayEnabled, relayAlways: nimoState.relayAlways, optimizeImages: nimoState.optimizeImages, extensionsConsent: !!nimoState.extensionsConsent, play: PLAY, quota: store?.quota, pending: vfs.dirty.size });
     }
     if (url.pathname === '/api/nimo-local/settings' && request.method === 'POST') {
         await ensureBooted();
@@ -500,7 +513,7 @@ self.addEventListener('fetch', (event) => {
     }
     if (p.startsWith('/api/nimo-local/')) { event.respondWith(handleLocal(request).then((r) => harden(r, false))); return; }
     if (isAppPath(p)) {
-        event.respondWith(handleApp(request).then((r) => harden(r, isDoc)).then((r) => {
+        event.respondWith(handleApp(request, event.clientId).then((r) => harden(r, isDoc)).then((r) => {
             // Make sure writes are encrypted+uploaded even if the SW would otherwise be stopped.
             if (store && vfs.dirty.size) event.waitUntil(store.flush().then(broadcastPending)); // upload right away; flushes are serialized so bursts batch up
             return r;
