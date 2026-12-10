@@ -9,7 +9,7 @@
     window.fetch = async function (input, init) {
         if (init?.body instanceof FormData) {
             let sameOrigin = false;
-            try { sameOrigin = new URL(typeof input === 'string' ? input : input?.url || '', location.href).origin === location.origin; } catch { }
+            try { sameOrigin = new URL(typeof input === 'string' ? input : input?.url || '', location.href).origin === location.origin; } catch { /* not a URL */ }
             if (sameOrigin) {
                 const encoded = new Response(init.body);
                 const headers = new Headers(init.headers || {});
@@ -52,6 +52,55 @@
         return;
     }
     sessionStorage.removeItem('nimo-reloaded');
+    startupWatchdog();
+
+    // When SillyTavern stays on its "Initializing…" splash, say what it is still waiting for (pending requests,
+    // errors), so a user on a phone without a console can send a screenshot instead of "it's stuck".
+    function startupWatchdog() {
+        const pending = new Map(); // id -> { what, since }
+        const errors = [];
+        let seq = 0;
+        const track = (what) => { const id = ++seq; pending.set(id, { what, since: Date.now() }); return () => pending.delete(id); };
+        const short = (u) => { try { const x = new URL(u, location.href); return x.origin === location.origin ? x.pathname : x.host + x.pathname; } catch { return String(u).slice(0, 80); } };
+        const pushErr = (m) => { errors.push(new Date().toLocaleTimeString() + ' ' + String(m).slice(0, 200)); if (errors.length > 8) errors.shift(); };
+
+        const prevFetch = window.fetch.bind(window);
+        window.fetch = function (input, init) {
+            const done = track(((init?.method || input?.method || 'GET') + ' ' + short(typeof input === 'string' ? input : input?.url || '')));
+            return prevFetch(input, init).then((r) => { if (r.status >= 500) pushErr(`${r.status} ${short(r.url)}`); return r; },
+                (e) => { pushErr('fetch failed: ' + (e?.message || e)); throw e; }).finally(done);
+        };
+        const xOpen = XMLHttpRequest.prototype.open, xSend = XMLHttpRequest.prototype.send;
+        XMLHttpRequest.prototype.open = function (method, url, ...rest) { this.nimoWhat = method + ' ' + short(url); return xOpen.call(this, method, url, ...rest); };
+        XMLHttpRequest.prototype.send = function (...args) {
+            const done = track(this.nimoWhat || 'XHR');
+            this.addEventListener('loadend', () => { if (this.status >= 500 || this.status === 0) pushErr(`${this.status} ${this.nimoWhat}`); done(); });
+            return xSend.apply(this, args);
+        };
+        window.addEventListener('error', (e) => pushErr(e.message || 'script error'));
+        window.addEventListener('unhandledrejection', (e) => pushErr('unhandled: ' + (e.reason?.message || e.reason)));
+
+        const started = Date.now();
+        let splashSeen = false;
+        const timer = setInterval(() => {
+            const splash = document.querySelector('.splash-screen');
+            if (splash) splashSeen = true;
+            else if (splashSeen) { clearInterval(timer); document.getElementById('nimo-stuck')?.remove(); return; } // started
+            if (Date.now() - started < 30000) return;
+            let box = document.getElementById('nimo-stuck');
+            if (!box) {
+                box = document.createElement('div');
+                box.id = 'nimo-stuck';
+                box.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:2147483647;max-height:45vh;overflow:auto;padding:10px;border-radius:8px;background:rgba(0,0,0,.85);color:#eee;font:12px/1.4 monospace;white-space:pre-wrap';
+                document.body.append(box);
+            }
+            const now = Date.now();
+            const waits = [...pending.values()].map((p) => `  ${Math.round((now - p.since) / 1000)}s  ${p.what}`).join('\n') || '  (no request pending)';
+            box.textContent = `Still starting after ${Math.round((now - started) / 1000)}s. Please screenshot this for the admin.\n`
+                + `${navigator.userAgent}\nService worker: ${navigator.serviceWorker.controller ? 'active' : 'none'} · build ${window.nimoStatus?.build || '?'}\n`
+                + `Waiting for:\n${waits}\nErrors:\n${errors.map((e) => '  ' + e).join('\n') || '  (none)'}`;
+        }, 2000);
+    }
 
     // play.<site> is the multiplayer site: a separate origin where extensions never run.
     const PLAY = location.hostname.toLowerCase().startsWith('play.');

@@ -412,7 +412,7 @@ async function handleLocal(request) {
         try { keys = await loadKeys({ strict: true }); } catch { keys = { encKey: true }; } // read failed: let the boot retry it
         if (!keys?.encKey) return json(200, { unlocked: false });
         try { await ensureBooted(); } catch (e) { return json(200, { unlocked: false, error: e.message }); }
-        return json(200, { unlocked: true, ready: nimoState.ready, username: nimoState.username, relayEnabled: nimoState.relayEnabled, relayAlways: nimoState.relayAlways, optimizeImages: nimoState.optimizeImages, extensionsConsent: !!nimoState.extensionsConsent, play: PLAY, quota: store?.quota, pending: vfs.dirty.size });
+        return json(200, { unlocked: true, build: BUILD, ready: nimoState.ready, username: nimoState.username, relayEnabled: nimoState.relayEnabled, relayAlways: nimoState.relayAlways, optimizeImages: nimoState.optimizeImages, extensionsConsent: !!nimoState.extensionsConsent, play: PLAY, quota: store?.quota, pending: vfs.dirty.size });
     }
     if (url.pathname === '/api/nimo-local/settings' && request.method === 'POST') {
         await ensureBooted();
