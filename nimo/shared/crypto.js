@@ -103,7 +103,14 @@ export async function idbPut(dbName, store, key, val) {
     return new Promise((res, rej) => { const tx = db.transaction(store, 'readwrite'); tx.objectStore(store).put(val, key); tx.oncomplete = () => { res(); db.close(); }; tx.onerror = () => rej(tx.error); });
 }
 export async function saveKeys(record) { await idbPut(KEY_DB, 'keys', 'current', record); }
-export async function loadKeys() { try { return await idbGet(KEY_DB, 'keys', 'current'); } catch { return null; } }
+/**
+ * Reads the working keys. Returns null when there are none (not logged in on this device).
+ * With strict, a failed read (mobile browsers sometimes drop an IndexedDB connection) throws instead of
+ * looking like "no keys", so the caller can retry rather than send the user back to the login page.
+ */
+export async function loadKeys({ strict = false } = {}) {
+    try { return (await idbGet(KEY_DB, 'keys', 'current')) ?? null; } catch (e) { if (strict) throw e; return null; }
+}
 /** Removes everything this site stored in the browser: keys, encrypted cache, SillyTavern's own caches. */
 export async function wipeLocal() {
     const names = new Set(['nimo-keys', 'nimo-cache']);

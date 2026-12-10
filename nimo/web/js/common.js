@@ -73,11 +73,14 @@ export async function unlockWithDek(dek, username) {
     const prev = await loadKeys();
     await cleanBrowserLeftovers();
     await ensureServiceWorker();
+    // Wait for the Service Worker to finish locking: otherwise its wipe could delete the keys saved just below,
+    // and the tavern would open "locked" right after a successful login or recovery.
+    const lockSw = (wipe) => swMessage({ type: 'nimo-lock', wipe }, ['nimo-lock-done'], 15000).catch(() => { }); // older SW: no reply
     if (prev && prev.username?.toLowerCase() !== username.toLowerCase()) {
-        await swMessage({ type: 'nimo-lock', wipe: true });
+        await lockSw(true);
         await wipeLocal();
     } else {
-        await swMessage({ type: 'nimo-lock', wipe: false });
+        await lockSw(false);
     }
     const { encKey, idKey } = await deriveWorkingKeys(dek);
     dek.fill(0);

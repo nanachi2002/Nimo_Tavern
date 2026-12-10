@@ -20,7 +20,6 @@ nimoState.play = PLAY;
 let appModule = null; // lazily imported so the SW installs fast
 let store = null;
 let bootPromise = null;
-let bootError = null;
 
 self.addEventListener('install', (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener('activate', (e) => {
@@ -77,7 +76,8 @@ function loadNimoSettings() {
 }
 
 async function boot() {
-    const keys = await loadKeys();
+    // A failed read is a normal (retried) boot error; only keys that are really missing mean "locked".
+    const keys = await loadKeys({ strict: true });
     if (!keys?.encKey) throw Object.assign(new Error('locked'), { locked: true });
     nimoState.username = keys.username;
     appModule = appModule || await import('./app.js');
@@ -103,7 +103,7 @@ async function boot() {
     const warm = [];
     for (const [p, e] of vfs.files) if (!e.data && e.ref && /^\/data\/default-user\/(characters|User Avatars)\//.test(p)) warm.push(p);
     await vfs.resolveRefs(warm).catch(() => { }); mark('warm');
-    await store.flush(); mark(`flush`);
+    await store.flush(); mark('flush');
     nimoState.ready = true;
     vfs.listeners.add(scheduleFlush);
     startPeriodicSync();
@@ -162,8 +162,8 @@ async function bootWithRetry() {
 
 function ensureBooted() {
     if (!bootPromise) {
-        bootError = null;
-        bootPromise = bootWithRetry().catch((e) => { bootError = e; bootPromise = null; resetMemory(); throw e; });
+        // A lock still running (it flushes, resets memory and may wipe the keys) must finish before a new boot.
+        bootPromise = locking.then(bootWithRetry).catch((e) => { bootPromise = null; resetMemory(); throw e; });
     }
     return bootPromise;
 }
@@ -174,7 +174,13 @@ function resetMemory() {
     store = null;
 }
 
-async function lock(wipe) {
+let locking = Promise.resolve();
+function lock(wipe) {
+    const run = locking.then(() => doLock(wipe));
+    locking = run.catch(() => { });
+    return run;
+}
+async function doLock(wipe) {
     try { if (store && vfs.dirty.size && !wipe) await store.flush(); } catch { /* ignore */ }
     resetMemory();
     bootPromise = null;
@@ -402,7 +408,8 @@ async function handleApp(request) {
 async function handleLocal(request) {
     const url = new URL(request.url);
     if (url.pathname === '/api/nimo-local/status') {
-        const keys = await loadKeys();
+        let keys = null;
+        try { keys = await loadKeys({ strict: true }); } catch { keys = { encKey: true }; } // read failed: let the boot retry it
         if (!keys?.encKey) return json(200, { unlocked: false });
         try { await ensureBooted(); } catch (e) { return json(200, { unlocked: false, error: e.message }); }
         return json(200, { unlocked: true, ready: nimoState.ready, username: nimoState.username, relayEnabled: nimoState.relayEnabled, relayAlways: nimoState.relayAlways, optimizeImages: nimoState.optimizeImages, extensionsConsent: !!nimoState.extensionsConsent, play: PLAY, quota: store?.quota, pending: vfs.dirty.size });
@@ -457,7 +464,7 @@ async function handleStatic(request) {
 //    tavern's API: only plain GET navigations to user files are allowed.
 //  * Anything the SW serves as a document (a user file opened in a tab) is sandboxed with a strict CSP,
 //    so an .html/.svg smuggled in by a character card can't run script on our origin.
-const DOC_CSP = "sandbox; default-src 'none'; img-src 'self' data: blob:; media-src 'self' data: blob:; style-src 'unsafe-inline'; font-src 'self' data:";
+const DOC_CSP = 'sandbox; default-src \'none\'; img-src \'self\' data: blob:; media-src \'self\' data: blob:; style-src \'unsafe-inline\'; font-src \'self\' data:';
 const NAV_ALLOWED = ['/backgrounds/', '/characters/', '/User%20Avatars/', '/User Avatars/', '/assets/', '/user/images/', '/user/files/'];
 const isDocumentRequest = (r) => r.mode === 'navigate' || ['document', 'iframe', 'frame', 'object', 'embed'].includes(r.destination);
 
@@ -512,6 +519,6 @@ self.addEventListener('message', (event) => {
             (e) => event.source?.postMessage({ type: 'nimo-error', error: e.message + (e.locked ? '' : ' @ ' + String(e.stack).split('\n').slice(1, 6).join(' | ')), locked: !!e.locked }),
         ));
     }
-    if (d.type === 'nimo-lock') event.waitUntil(lock(!!d.wipe));
+    if (d.type === 'nimo-lock') event.waitUntil(lock(!!d.wipe).finally(() => event.source?.postMessage({ type: 'nimo-lock-done' })));
     if (d.type === 'nimo-flush') event.waitUntil(store?.flush());
 });
