@@ -30,11 +30,16 @@ function tx(store, mode, fn) {
         const out = fn(t.objectStore(store));
         t.oncomplete = () => res(out instanceof IDBRequest ? out.result : out);
         t.onerror = () => rej(t.error);
+        // A transaction can abort without an error event (storage full, the browser closing the connection):
+        // without this the promise never settles and boot/sync hangs on "Initializing…".
+        t.onabort = () => rej(t.error || new DOMException('IndexedDB transaction aborted', 'AbortError'));
     }));
 }
 const cacheGetAll = () => openCache().then(d => new Promise((res, rej) => {
     const out = [];
-    const c = d.transaction('blobs').objectStore('blobs').openCursor();
+    const t = d.transaction('blobs');
+    t.onabort = () => rej(t.error || new DOMException('IndexedDB transaction aborted', 'AbortError'));
+    const c = t.objectStore('blobs').openCursor();
     c.onsuccess = () => { const cur = c.result; if (cur) { out.push([cur.key, cur.value]); cur.continue(); } else res(out); };
     c.onerror = () => rej(c.error);
 }));

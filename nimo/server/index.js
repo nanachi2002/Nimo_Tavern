@@ -485,7 +485,10 @@ blobs.post('/put', express.raw({ type: 'application/octet-stream', limit: '72mb'
     const items = [];
     let off = 0;
     while (off < buf.length) {
+        // A truncated frame would make the reads below throw (a 500 + error log): answer 400 instead.
+        if (off + 2 > buf.length) return res.status(400).json({ error: 'Bad frame' });
         const idLen = buf.readUInt16BE(off); off += 2;
+        if (off + idLen + 4 > buf.length) return res.status(400).json({ error: 'Bad frame' });
         const id = buf.toString('latin1', off, off + idLen); off += idLen;
         const len = buf.readUInt32BE(off); off += 4;
         if (!BLOB_ID.test(id) || len > MAX_BLOB || off + len > buf.length) return res.status(400).json({ error: 'Bad frame' });

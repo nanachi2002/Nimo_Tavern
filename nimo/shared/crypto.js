@@ -100,7 +100,7 @@ export async function idbGet(dbName, store, key) {
 }
 export async function idbPut(dbName, store, key, val) {
     const db = await idb(dbName, [store]);
-    return new Promise((res, rej) => { const tx = db.transaction(store, 'readwrite'); tx.objectStore(store).put(val, key); tx.oncomplete = () => { res(); db.close(); }; tx.onerror = () => rej(tx.error); });
+    return new Promise((res, rej) => { const tx = db.transaction(store, 'readwrite'); tx.objectStore(store).put(val, key); tx.oncomplete = () => { res(); db.close(); }; tx.onerror = () => rej(tx.error); tx.onabort = () => { db.close(); rej(tx.error || new DOMException('IndexedDB transaction aborted', 'AbortError')); }; });
 }
 export async function saveKeys(record) { await idbPut(KEY_DB, 'keys', 'current', record); }
 /**
