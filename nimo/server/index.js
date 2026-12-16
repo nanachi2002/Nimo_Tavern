@@ -61,19 +61,19 @@ app.set('etag', false);
 // ---------------------------------------------------------------------------
 // Security headers
 const CSP_APP = [
-    "default-src 'self'",
-    "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://challenges.cloudflare.com",
-    "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:",
-    "font-src 'self' data:",
-    "media-src 'self' data: blob:",
-    "connect-src 'self' https: wss: http://localhost:* http://127.0.0.1:*",
-    "frame-src https://challenges.cloudflare.com",
-    "worker-src 'self' blob:",
-    "object-src 'none'",
-    "base-uri 'self'",
-    "form-action 'self'",
-    "frame-ancestors 'none'",
+    'default-src \'self\'',
+    'script-src \'self\' \'unsafe-inline\' \'unsafe-eval\' \'wasm-unsafe-eval\' https://challenges.cloudflare.com',
+    'style-src \'self\' \'unsafe-inline\'',
+    'img-src \'self\' data: blob:',
+    'font-src \'self\' data:',
+    'media-src \'self\' data: blob:',
+    'connect-src \'self\' https: wss: http://localhost:* http://127.0.0.1:*',
+    'frame-src https://challenges.cloudflare.com',
+    'worker-src \'self\' blob:',
+    'object-src \'none\'',
+    'base-uri \'self\'',
+    'form-action \'self\'',
+    'frame-ancestors \'none\'',
 ].join('; ');
 
 app.use((req, res, next) => {
@@ -259,7 +259,7 @@ auth.post('/login', limit('login', 20, 15 * 60_000), jsonSmall, wrap(async (req,
     if (!ok) {
         let n;
         if (user) {
-            const r = await pool.query(`UPDATE users SET failed_logins = failed_logins + 1, locked_until = CASE WHEN $2 AND failed_logins + 1 >= 10 THEN now() + interval '15 minutes' ELSE NULL END WHERE id = $1 RETURNING failed_logins`, [user.id, !captchaOn()]);
+            const r = await pool.query('UPDATE users SET failed_logins = failed_logins + 1, locked_until = CASE WHEN $2 AND failed_logins + 1 >= 10 THEN now() + interval \'15 minutes\' ELSE NULL END WHERE id = $1 RETURNING failed_logins', [user.id, !captchaOn()]);
             n = r.rows[0].failed_logins;
         } else n = bumpRamFails('login', ulc);
         return res.status(401).json({ error: 'Invalid username or password', captcha: captchaOn() && n >= CAPTCHA_AFTER, siteKey: CFG.turnstileSite });
@@ -305,7 +305,7 @@ auth.post('/recover/finish', limit('recover', 10, 3600_000), jsonSmall, wrap(asy
     const r = b.reset;
     const saltPw = Buffer.from(String(r.saltPw || ''), 'base64'); const saltRec = Buffer.from(String(r.saltRec || ''), 'base64');
     if (!validKdf(r.kdf) || saltPw.length !== 16 || saltRec.length !== 16 || !HEX64.test(r.authPw || '') || !HEX64.test(r.authRec || '') || !B64.test(r.wrappedPw || '') || !B64.test(r.wrappedRec || '')) return res.status(400).json({ error: 'Invalid data' });
-    await pool.query(`UPDATE users SET kdf=$2, salt_pw=$3, auth_pw_hash=$4, wrapped_pw=$5, salt_rec=$6, auth_rec_hash=$7, wrapped_rec=$8, failed_logins=0, locked_until=NULL WHERE id=$1`,
+    await pool.query('UPDATE users SET kdf=$2, salt_pw=$3, auth_pw_hash=$4, wrapped_pw=$5, salt_rec=$6, auth_rec_hash=$7, wrapped_rec=$8, failed_logins=0, locked_until=NULL WHERE id=$1',
         [user.id, r.kdf, saltPw, await hashAuth(r.authPw, saltPw), r.wrappedPw, saltRec, await hashAuth(r.authRec, saltRec), r.wrappedRec]);
     await pool.query('DELETE FROM sessions WHERE user_id = $1', [user.id]);
     await createSession(res, user.id, req);
@@ -485,7 +485,10 @@ blobs.post('/put', express.raw({ type: 'application/octet-stream', limit: '72mb'
     const items = [];
     let off = 0;
     while (off < buf.length) {
+        // A truncated frame would make the reads below throw (a 500 + error log): answer 400 instead.
+        if (off + 2 > buf.length) return res.status(400).json({ error: 'Bad frame' });
         const idLen = buf.readUInt16BE(off); off += 2;
+        if (off + idLen + 4 > buf.length) return res.status(400).json({ error: 'Bad frame' });
         const id = buf.toString('latin1', off, off + idLen); off += idLen;
         const len = buf.readUInt32BE(off); off += 4;
         if (!BLOB_ID.test(id) || len > MAX_BLOB || off + len > buf.length) return res.status(400).json({ error: 'Bad frame' });
@@ -569,7 +572,7 @@ app.all('/api/nimo/relay', requireClientHeaderRelay, requireSession, limit('rela
         for (const [k, v] of Object.entries(upRes.headers)) if (RELAY_RESP_HEADERS.test(k) && v !== undefined) res.setHeader(k, v);
         res.setHeader('Cache-Control', 'no-store');
         res.setHeader('X-Accel-Buffering', 'no');
-        res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+        res.setHeader('Content-Security-Policy', 'sandbox; default-src \'none\'');
         upRes.on('error', () => res.end());
         upRes.pipe(res);
     });

@@ -60,6 +60,7 @@ module.exports = {
                 globalThis: 'readonly',
                 __NIMO_BUILD__: 'readonly',
                 __ST_VERSION__: 'readonly',
+                BigInt: 'readonly',
             },
         },
         {
