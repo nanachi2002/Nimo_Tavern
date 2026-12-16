@@ -72,9 +72,12 @@ const COMPRESSIBLE = /\.(json|jsonl|txt|md|css|yaml|yml|html|js|csv)$/i;
 function packFile(p, entry) {
     const header = { p, m: entry.mtime, b: entry.btime };
     let payload = new Uint8Array(0);
-    if (entry.ref) { header.r = entry.ref; header.s = entry.size; } // unmodified shared default file: sync as a reference
-    else if (COMPRESSIBLE.test(p) && entry.data.byteLength > 256) { payload = zlibSync(entry.data, { level: 6 }); header.z = 1; }
-    else payload = entry.data;
+    if (entry.ref) {
+        // Unmodified shared default file: sync as a reference.
+        header.r = entry.ref; header.s = entry.size;
+    } else if (COMPRESSIBLE.test(p) && entry.data.byteLength > 256) {
+        payload = zlibSync(entry.data, { level: 6 }); header.z = 1;
+    } else payload = entry.data;
     const h = te.encode(JSON.stringify(header));
     const out = new Uint8Array(4 + h.length + payload.length);
     new DataView(out.buffer).setUint32(0, h.length);
