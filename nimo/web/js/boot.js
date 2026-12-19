@@ -304,9 +304,10 @@
                 setTimeout(() => window.toastr?.info('Extensions are off here for everyone\'s safety. Changes you make on this site (settings, characters…) stay on this device and don\'t sync to the main site.', 'Multiplayer site', { timeOut: 12000 }), 3000);
             }
         }
-        // Announcement: the new Discord server. Shown until the user closes it or clicks Join (remembered on this device).
+        // Announcement: the new Discord server. Shown until the user closes it or clicks Join (remembered on this device),
+        // and for everyone only until the end of 2027-01-02 (UTC). The Discord link under the version line stays.
         try {
-            if (!localStorage.getItem('nimo-ann-discord')) {
+            if (Date.now() < Date.parse('2027-01-03T00:00:00Z') && !localStorage.getItem('nimo-ann-discord')) {
                 const ann = document.createElement('div');
                 ann.id = 'nimo-ann-discord';
                 ann.setAttribute('role', 'status');
