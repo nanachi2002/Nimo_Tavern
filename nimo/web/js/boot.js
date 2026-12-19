@@ -304,11 +304,24 @@
                 setTimeout(() => window.toastr?.info('Extensions are off here for everyone\'s safety. Changes you make on this site (settings, characters…) stay on this device and don\'t sync to the main site.', 'Multiplayer site', { timeOut: 12000 }), 3000);
             }
         }
+        // Announcement: the new Discord server. Shown until the user closes it or clicks Join (remembered on this device).
+        try {
+            if (!localStorage.getItem('nimo-ann-discord')) {
+                const ann = document.createElement('div');
+                ann.id = 'nimo-ann-discord';
+                ann.setAttribute('role', 'status');
+                ann.innerHTML = '<button type="button" class="ann-close" title="Hide" aria-label="Hide this announcement"><i class="fa-solid fa-xmark"></i></button><b><i class="fa-brands fa-discord"></i> We now have a Discord server!</b><span>Get support, chat with the community and share your bots.</span><a class="menu_button" href="https://discord.gg/fj43xrwmpP" target="_blank" rel="noopener">Join the Discord</a>';
+                const hide = () => { ann.remove(); try { localStorage.setItem('nimo-ann-discord', '1'); } catch { /* private mode */ } };
+                ann.querySelector('.ann-close').addEventListener('click', hide);
+                ann.querySelector('a').addEventListener('click', () => setTimeout(hide, 0));
+                setTimeout(() => document.body.append(ann), 4000);
+            }
+        } catch { /* storage blocked */ }
         window.addEventListener('nimo-inbox', refreshBadge); // pushed live by the multiplayer extension
         const ver = document.getElementById('version_display');
         if (ver) {
             const note = document.createElement('small');
-            note.innerHTML = ' · <a href="https://sillytavern.app" target="_blank" rel="noopener" style="color:inherit"><i class="fa-solid fa-heart"></i> Built on SillyTavern</a> · <a href="/wiki" target="_blank" style="color:inherit"><i class="fa-solid fa-book-open"></i> Wiki</a> · <a href="/privacy" target="_blank" style="color:inherit"><i class="fa-solid fa-lock"></i> NimoTavern, end-to-end encrypted</a>';
+            note.innerHTML = ' · <a href="https://sillytavern.app" target="_blank" rel="noopener" style="color:inherit"><i class="fa-solid fa-heart"></i> Built on SillyTavern</a> · <a href="/wiki" target="_blank" style="color:inherit"><i class="fa-solid fa-book-open"></i> Wiki</a> · <a href="https://discord.gg/fj43xrwmpP" target="_blank" rel="noopener" style="color:inherit"><i class="fa-brands fa-discord"></i> Discord</a> · <a href="/privacy" target="_blank" style="color:inherit"><i class="fa-solid fa-lock"></i> NimoTavern, end-to-end encrypted</a>';
             ver.after(note);
         }
     });

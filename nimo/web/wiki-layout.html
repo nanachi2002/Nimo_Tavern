@@ -31,6 +31,8 @@
         </nav>
     </header>
     <div class="nimo-credit"><i class="fa-solid fa-heart"></i> <span><b>NimoTavern is built by the Nimo team on top of <a href="https://sillytavern.app" target="_blank" rel="noopener">SillyTavern</a></b>, the open-source project made by the SillyTavern team and its contributors. All credit for SillyTavern itself goes to them.</span> <a class="cr-link" href="https://sillytavern.app" target="_blank" rel="noopener">Original project</a> <a class="cr-link" href="https://github.com/SillyTavern/SillyTavern" target="_blank" rel="noopener"><i class="fa-brands fa-github"></i> GitHub</a> <a class="cr-link" href="https://docs.sillytavern.app" target="_blank" rel="noopener">Docs</a></div>
+    <div class="nimo-announce" id="nimo-ann-discord" hidden><i class="fa-brands fa-discord"></i> <span><b>NimoTavern now has a Discord server!</b> Get support, chat with the community and share your bots.</span> <a class="ann-join" href="https://discord.gg/fj43xrwmpP" target="_blank" rel="noopener">Join the Discord</a> <button type="button" class="ann-close" title="Hide this announcement" aria-label="Hide this announcement"><i class="fa-solid fa-xmark"></i></button></div>
+    <script>(function(){var b=document.getElementById('nimo-ann-discord');try{if(localStorage.getItem('nimo-ann-discord'))return;}catch(e){}b.hidden=false;b.querySelector('.ann-close').onclick=function(){b.remove();try{localStorage.setItem('nimo-ann-discord','1');}catch(e){}};})();</script>
     <div class="wk-shell">
         <aside class="wk-side" id="wk-side">{{SIDEBAR}}</aside>
         <div class="wk-main">
@@ -47,7 +49,7 @@
     <div id="wk-search" hidden><div class="box nimo-glass"><input class="text_pole" type="text" placeholder="Search the wiki…  (try: openrouter, swipe, recovery phrase)" autocomplete="off"><div id="wk-results"></div></div></div>
     <footer class="nimo-footer">
         This wiki is written by the Nimo team for NimoTavern, which is built on top of <a href="https://sillytavern.app" target="_blank" rel="noopener">SillyTavern</a> (<a href="https://github.com/SillyTavern/SillyTavern" target="_blank" rel="noopener">GitHub</a>). For the official documentation, see <a href="https://docs.sillytavern.app" target="_blank" rel="noopener">docs.sillytavern.app</a>. All credit for the features it documents goes to SillyTavern and its contributors.<br>
-        Spotted a mistake? <a href="/source">Open an issue on the source</a>. <a href="/privacy">Privacy &amp; security</a>
+        Spotted a mistake? <a href="/source">Open an issue on the source</a>. <a href="/privacy">Privacy &amp; security</a> · <a class="nimo-discord" href="https://discord.gg/fj43xrwmpP" target="_blank" rel="noopener" title="Join the NimoTavern Discord: support, chat and bot sharing"><i class="fa-brands fa-discord"></i> Discord</a>
     </footer>
 </body>
 </html>
