@@ -58,6 +58,9 @@ Browser                                                     NimoTavern server
   there (except `GET /inbox/count`). In the play Service Worker, user extensions are hidden (empty extensions
   folder), plugins are off, and `Store.localOnly` keeps every write in the local encrypted cache, never
   uploaded, so session content can't reach the shared storage that main-site extensions can read.
+* nginx: `/api/nimo/mp/ws` needs `Upgrade`/`Connection` **and** `Host $host` in the same `location` (setting any
+  `proxy_set_header` there drops the inherited ones). Without `Host` the app refuses the live-update socket (502).
+  Check: a WebSocket handshake to `play.<host>` without a login must answer 403.
 * Logout sends `Clear-Site-Data: "cache", "storage"`; login removes foreign Service Workers and caches.
 
 ## Build & deploy

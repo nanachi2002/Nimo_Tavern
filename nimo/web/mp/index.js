@@ -65,6 +65,8 @@ const avatarUrl = (sid, mid) => `${API}/sessions/${sid}/avatar/${encodeURICompon
 // State
 let cur = null;          // the multiplayer session shown in the current chat
 let ws = null, wsOpen = false, wsRetry = 0;
+let wsHeard = 0, wsPinged = 0; // last delivery and last ping (a dead connection can look open for minutes)
+let pushes = 0;          // pushes received so far: tells whether a view fetched meanwhile is already outdated
 let dismissed = new Set(); // sessions whose persona picker was closed this page load
 
 function currentSid() {
@@ -85,23 +87,66 @@ const myTurn = () => {
 const nameOf = (mid) => cur?.view?.members.find((m) => m.mid === mid)?.name || cur?.view?.members.find((m) => m.mid === mid)?.username || 'someone';
 
 // =====================================================================================================
-// WebSocket (server -> client pushes)
+// WebSocket (server -> client pushes), with polling as a safety net: a proxy, VPN or browser can block or
+// silently drop the socket, and the session has to keep moving without a reload.
+const PING_WAIT = 10_000; // a ping unanswered for this long means the socket is dead
+const POLL_FAST = 3_000;  // no working socket
+const POLL_SLOW = 30_000; // working socket: only catches a push that got lost
+const live = () => wsOpen && (wsHeard >= wsPinged || Date.now() - wsPinged < PING_WAIT);
+const ping = () => { wsPinged = Date.now(); ws.send('{"t":"ping"}'); };
+
 function connect() {
     if (ws) return;
-    ws = new WebSocket(location.origin.replace(/^http/, 'ws') + API + '/ws');
-    ws.onopen = () => { wsOpen = true; wsRetry = 0; if (cur) { ws.send(JSON.stringify({ t: 'sub', sid: cur.sid })); catchUp(); } };
-    ws.onclose = () => { wsOpen = false; ws = null; setTimeout(connect, Math.min(30_000, 1000 * 2 ** wsRetry++)); };
-    ws.onerror = () => { };
-    ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } onPush(m).catch((err) => console.warn('[nimo-mp]', err)); };
+    const sock = ws = new WebSocket(location.origin.replace(/^http/, 'ws') + API + '/ws');
+    sock.onopen = () => { if (ws !== sock) return; wsOpen = true; wsHeard = Date.now(); wsRetry = 0; if (cur) sock.send(JSON.stringify({ t: 'sub', sid: cur.sid })); };
+    sock.onclose = () => { if (ws === sock) dropSocket(); };
+    sock.onerror = () => { };
+    sock.onmessage = (e) => { if (ws !== sock) return; wsHeard = Date.now(); let m; try { m = JSON.parse(e.data); } catch { return; } if (m.sid) pushes++; onPush(m).catch((err) => console.warn('[nimo-mp]', err)); };
 }
-setInterval(() => { if (wsOpen) ws?.send('{"t":"ping"}'); }, 25_000);
+function dropSocket() {
+    const old = ws;
+    ws = null; wsOpen = false;
+    try { old?.close(); } catch { /* */ }
+    setTimeout(connect, Math.min(30_000, 1000 * 2 ** wsRetry++));
+}
+setInterval(() => {
+    if (!wsOpen) return;
+    if (!live()) dropSocket(); else ping();
+}, 25_000);
+
+let polling = false, lastPoll = 0;
+/** Asks the server where the session is, and fetches whatever the socket didn't deliver. */
+async function poll() {
+    if (polling || !cur?.msgs || cur.gone) return;
+    polling = true; lastPoll = Date.now();
+    const s = cur, seen = pushes;
+    try {
+        const view = await api('GET', `/sessions/${s.sid}`);
+        if (cur !== s) return;
+        if (view.rev > s.rev) await catchUp();
+        if (cur !== s || pushes !== seen) return; // the socket brought something newer meanwhile
+        if (JSON.stringify(view) !== JSON.stringify(s.view)) { s.view = view; renderBar(); }
+        if (s.pending && !view.state.gen) await aiFail(); // the reply ended without us hearing about it
+    } catch (e) {
+        if (cur === s && (e.status === 403 || e.status === 404)) sessionGone(e.status === 404 ? 'This session no longer exists.' : 'You are no longer in this session.');
+    } finally { polling = false; }
+}
+function pollTick() {
+    if (cur && !document.hidden && Date.now() - lastPoll >= (live() ? POLL_SLOW : POLL_FAST)) poll();
+}
+/** Back on the tab or online again: the socket may have died in the meantime. */
+function wake() {
+    if (document.hidden) return;
+    if (wsOpen) { if (live()) ping(); else dropSocket(); }
+    poll();
+}
 
 async function onPush(m) {
     if (m.t === 'inbox') { window.dispatchEvent(new CustomEvent('nimo-inbox')); checkJoined(); return; }
     if (m.t === 'ai_error' && m.sid === cur?.sid) { toastr.error(m.error, 'Multiplayer: the AI could not answer', { timeOut: 15000 }); return; }
     if (!cur || m.sid !== cur.sid) return;
     switch (m.t) {
-        case 'subscribed': cur.view = m.view; renderBar(); break;
+        case 'subscribed': cur.view = m.view; renderBar(); if (cur.msgs && m.view.rev > cur.rev) await catchUp(); break; // changed before we were listening
         case 'state': cur.view.state = m.state; renderBar(); break;
         case 'members': cur.view.members = m.members; renderBar(); break;
         case 'presence': for (const x of cur.view.members) x.online = m.online.includes(x.mid); renderBar(); break;
@@ -172,14 +217,19 @@ async function fullSync() {
     await rebuild();
 }
 async function catchUp() {
-    if (!cur?.msgs) return;
+    const s = cur;
+    if (!s?.msgs) return;
     try {
-        const data = await api('GET', `/sessions/${cur.sid}/messages?since=${cur.rev}`);
-        if (!data.changes.length) return;
-        for (const m of data.changes) cur.msgs.set(m.id, m);
-        cur.rev = data.rev;
-        await rebuild();
-    } catch (e) { if (e.status === 403 || e.status === 404) sessionGone('You are no longer in this session.'); }
+        const data = await api('GET', `/sessions/${s.sid}/messages?since=${s.rev}`);
+        if (cur !== s) return;
+        // The socket may have delivered some of these (or newer versions) while we were asking.
+        const fresh = data.changes.filter((m) => m.rev > (s.msgs.get(m.id)?.rev ?? -1));
+        if (fresh.length > 3) {
+            for (const m of fresh) s.msgs.set(m.id, m);
+            await rebuild();
+        } else for (const m of fresh) { if (cur === s) await applyMsg(m); }
+        s.rev = Math.max(s.rev, data.rev);
+    } catch (e) { if (cur === s && (e.status === 403 || e.status === 404)) sessionGone('You are no longer in this session.'); }
 }
 
 async function applyMsg(m) {
@@ -385,7 +435,7 @@ async function sendFromBox() {
         return;
     }
     ta.value = ''; ta.dispatchEvent(new Event('input', { bubbles: true }));
-    try { await api('POST', `/sessions/${cur.sid}/post`, { text, ooc }); } catch (err) { ta.value = (ooc ? '((' + text + '))' : text); ta.dispatchEvent(new Event('input', { bubbles: true })); toastr.error(err.message, 'Multiplayer'); }
+    try { await api('POST', `/sessions/${cur.sid}/post`, { text, ooc }); if (!live()) poll(); } catch (err) { ta.value = (ooc ? '((' + text + '))' : text); ta.dispatchEvent(new Event('input', { bubbles: true })); toastr.error(err.message, 'Multiplayer'); }
 }
 function isSlashCommand(text) { return /^\/(?!\/)/.test(text.trim()); }
 
@@ -835,6 +885,9 @@ if (PLAY) {
     eventSource.on(eventTypes.CHARACTER_MESSAGE_RENDERED, () => { if (cur) decorate(); });
     eventSource.on(eventTypes.USER_MESSAGE_RENDERED, () => { if (cur) decorate(); });
     connect();
+    setInterval(pollTick, 1000);
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('online', wake);
     onChatChanged().catch(() => { });
     setTimeout(checkJoined, 2500);
     window.nimoMultiplayer = { openSessionChat, makeMultiplayer };
