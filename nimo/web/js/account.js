@@ -116,23 +116,40 @@ $('#del-form').addEventListener('submit', async (e) => {
     } catch (ex) { showError($('#del-err'), ex.status === 401 ? 'Password is wrong' : ex.message); }
 });
 
-// Nimo announcements (written by the operator into the `announcements` table): newest first, unread ones highlighted.
+// Nimo announcements (written by the operator into the `announcements` table), newest first.
+// Kept compact: each post is a collapsible row (title + date); only the newest post and unread ones start open,
+// and only the latest few are listed until "Show older" is clicked.
+const ANN_VISIBLE = 3;
 async function loadAnnouncements() {
     const box = $('#ann-list');
     if (!box) return;
     const esc = (t) => String(t).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
+    // Escape first, then turn plain https:// links into clickable ones.
+    const linkify = (t) => esc(t).replace(/https:\/\/[^\s<>&"']+[^\s<>&"'.,;:!?)]/g, (u) => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`);
     try {
         const r = await fetch('/api/nimo/announcements', { credentials: 'same-origin', cache: 'no-store' });
         if (!r.ok) throw new Error();
         const items = (await r.json()).items || [];
         if (!items.length) { box.innerHTML = '<p class="nimo-muted">No announcements yet.</p>'; return; }
         let seen = 0;
-        try { seen = +localStorage.getItem('nimo-ann-seen') || 0; } catch { }
+        try { seen = +localStorage.getItem('nimo-ann-seen') || 0; } catch { /* storage blocked */ }
         const fresh = items.filter((i) => i.id > seen).length;
-        box.innerHTML = items.map((i) => `<div class="nimo-mail-notice ${i.id > seen ? 'new' : ''}" style="display:block"><b><i class="fa-solid fa-heart"></i> ${esc(i.title)}</b> <small class="nimo-muted">${esc(new Date(i.created).toLocaleDateString())}</small><p style="margin:8px 0 0;white-space:pre-line;line-height:1.55">${esc(i.body)}</p></div>`).join('');
+        const row = (i, n) => {
+            const isNew = i.id > seen;
+            const date = new Date(i.created).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+            return `<details class="nimo-ann${isNew ? ' new' : ''}"${n >= ANN_VISIBLE ? ' data-older hidden' : ''}${n === 0 || isNew ? ' open' : ''}>`
+                + `<summary><i class="fa-solid fa-chevron-right nimo-ann-chev"></i><b>${esc(i.title)}</b>${isNew ? '<span class="nimo-ann-new">New</span>' : ''}<time datetime="${esc(i.created)}">${esc(date)}</time></summary>`
+                + `<div class="nimo-ann-body">${linkify(i.body)}</div></details>`;
+        };
+        const older = items.length - ANN_VISIBLE;
+        box.innerHTML = items.map(row).join('') + (older > 0 ? `<button type="button" class="menu_button nimo-ann-more">Show ${older} older announcement${older > 1 ? 's' : ''}</button>` : '');
+        box.querySelector('.nimo-ann-more')?.addEventListener('click', (e) => {
+            box.querySelectorAll('[data-older]').forEach((d) => { d.hidden = false; });
+            e.currentTarget.remove();
+        });
         const c = $('#ann-count');
         if (fresh && c) { c.hidden = false; c.textContent = fresh; }
-        try { localStorage.setItem('nimo-ann-seen', String(Math.max(...items.map((i) => i.id)))); } catch { }
+        try { localStorage.setItem('nimo-ann-seen', String(Math.max(...items.map((i) => i.id)))); } catch { /* storage blocked */ }
     } catch { box.innerHTML = '<p class="nimo-muted">Could not load announcements.</p>'; }
 }
 
