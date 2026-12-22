@@ -12,7 +12,7 @@ node --check nimo/server/index.js
 node nimo/build.mjs all ${DEV:+--dev}
 
 TAR=$(mktemp -t nimotavern.XXXXXX.tgz)
-tar czf "$TAR" --owner=0 --group=0 --exclude='node_modules' LICENSE package.json public default src/tokenizers dist/lib.js nimo/server nimo/dist nimo/web/static
+tar czf "$TAR" --owner=0 --group=0 --exclude='node_modules' LICENSE package.json public default src/tokenizers dist/lib.js nimo/server nimo/shared nimo/dist nimo/web/static
 echo "package: $(du -h "$TAR" | cut -f1)"
 scp -q "$TAR" "$PVE_HOST:/tmp/nimotavern.tgz"
 ssh "$PVE_HOST" "pct push $CTID /tmp/nimotavern.tgz /tmp/nimotavern.tgz && rm /tmp/nimotavern.tgz && pct exec $CTID -- bash -s" <<'REMOTE'

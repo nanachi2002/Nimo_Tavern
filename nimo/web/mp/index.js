@@ -491,9 +491,12 @@ function samplingFields(s = {}) {
 }
 const readSampling = (el) => Object.fromEntries(['context', 'maxTokens', 'temperature', 'topP'].map((k) => [k, Number(el.querySelector(`[name=${k}]`).value)]));
 function rulesFields(r = {}) {
+    // Characters from the feed: only what their creator allowed can be picked.
+    const modes = Object.entries(MODES).filter(([k]) => !r.rules || r.rules.modes.includes(k));
+    const most = r.rules?.maxPlayers || 6;
     return `<div class="nimo-mp-grid">
-        <label>Turn mode<select class="text_pole" name="mode">${Object.entries(MODES).map(([k, v]) => `<option value="${k}" ${k === (r.mode || 'ordered') ? 'selected' : ''}>${esc(v[0])}</option>`).join('')}</select></label>
-        <label>Players (you included)<select class="text_pole" name="maxPlayers">${[2, 3, 4, 5, 6].map((n) => `<option ${n === (r.maxPlayers || 6) ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+        <label>Turn mode<select class="text_pole" name="mode">${modes.map(([k, v]) => `<option value="${k}" ${k === (r.mode || 'ordered') ? 'selected' : ''}>${esc(v[0])}</option>`).join('')}</select></label>
+        <label>Players (you included)<select class="text_pole" name="maxPlayers">${[2, 3, 4, 5, 6].filter((n) => n <= most).map((n) => `<option ${n === (r.maxPlayers || most) ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
         <label>Skip a player after<select class="text_pole" name="timer">${Object.entries(TIMERS).map(([k, v]) => `<option value="${k}" ${Number(k) === (r.timer || 0) ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
     </div><small class="nimo-mp-modehelp"></small>`;
 }
@@ -520,6 +523,13 @@ async function readLore(el) {
     return out;
 }
 
+/** A feed character's own lorebook (a V2 character book kept inside the card). */
+function bookLore(book) {
+    if (!book?.entries?.length) return [];
+    return Object.values(ctx().convertCharacterBook(structuredClone(book)).entries).filter((e) => !e.disable)
+        .map((e) => ({ key: e.key || [], keysecondary: e.keysecondary || [], selective: !!e.selective, selectiveLogic: e.selectiveLogic ?? 0, constant: !!e.constant, content: String(e.content || ''), order: e.order ?? 100, scanDepth: Number.isInteger(e.scanDepth) ? e.scanDepth : null, caseSensitive: !!e.caseSensitive, matchWholeWords: e.matchWholeWords ?? true }));
+}
+
 /** Host: turn the open chat into a multiplayer session. */
 async function makeMultiplayer() {
     const c = ctx();
@@ -528,6 +538,11 @@ async function makeMultiplayer() {
     await c.unshallowCharacter?.(c.characterId);
     const ch = c.characters[c.characterId];
     const charWorld = ch?.data?.extensions?.world;
+    // Added from the feed: its creator decides if and how it can be played in multiplayer (the server checks too).
+    const mark = ch?.data?.extensions?.nimo_feed;
+    const fromFeed = mark && !mark.mine ? mark : null;
+    const allowed = fromFeed?.multiplayer;
+    if (fromFeed && !allowed?.enabled) { toastr.info(`${esc(ch.name)}'s creator didn't allow multiplayer for this character.`, 'Multiplayer'); return; }
     const html = `<div class="nimo-mp-form">
         <h3><i class="fa-solid fa-dice-d20"></i> Make this chat multiplayer</h3>
         <p>Play with up to 5 friends, turn by turn, with <b>${esc(ch.name)}</b> as the AI. Invite them by their NimoTavern username; they'll get the invite in their mailbox.</p>
@@ -535,12 +550,13 @@ async function makeMultiplayer() {
         <label class="checkbox_label nimo-mp-agree"><input type="checkbox" name="agree"><span>I understand that the server reads this session to run the AI, and I'll use a separate API key for multiplayer.</span></label>
         <h4>Session</h4>
         <div class="nimo-mp-grid"><label>Title<input class="text_pole" name="title" maxlength="100" value="${esc(ch.name)}"></label></div>
-        ${rulesFields()}
+        ${allowed?.note ? `<p><small>From the creator: ${esc(allowed.note)}</small></p>` : ''}
+        ${rulesFields(allowed ? { rules: allowed, mode: allowed.mode, timer: allowed.timer } : {})}
         <h4>AI for this session <small>(separate from your solo connection)</small></h4>
         ${providerFields()}
         ${samplingFields({ context: Math.min(c.maxContext || 16384, 32768) })}
         <h4>World</h4>
-        <label>World setting <small>(only the AI sees it)</small><textarea class="text_pole" name="world" rows="4" placeholder="The kingdom of… Magic works like… The players start in…"></textarea></label>
+        <label>World setting <small>(only the AI sees it)</small><textarea class="text_pole" name="world" rows="4" placeholder="The kingdom of… Magic works like… The players start in…">${esc(allowed?.world || '')}</textarea></label>
         <label>Lorebooks <small>(only the AI sees them)</small></label>
         ${await loreChoices(charWorld ? [charWorld] : [])}
         <details><summary>Prompt</summary>
@@ -578,7 +594,8 @@ async function makeMultiplayer() {
             persona,
             config: {
                 card: { name: ch.name, description: ch.data?.description ?? ch.description, personality: ch.data?.personality ?? ch.personality, scenario: ch.data?.scenario ?? ch.scenario, first_mes: ch.data?.first_mes ?? ch.first_mes, mes_example: ch.data?.mes_example ?? ch.mes_example, system_prompt: ch.data?.system_prompt, post_history_instructions: ch.data?.post_history_instructions, avatar: charAvatar },
-                world: d.querySelector('[name=world]').value, lorebook: await readLore(d),
+                feedId: fromFeed?.id,
+                world: d.querySelector('[name=world]').value, lorebook: [...bookLore(fromFeed?.book), ...await readLore(d)],
                 prompts: { main: d.querySelector('[name=main]').value === DEFAULT_MAIN ? '' : d.querySelector('[name=main]').value, post: d.querySelector('[name=post]').value === DEFAULT_POST ? '' : d.querySelector('[name=post]').value },
                 provider: readProvider(d), sampling: readSampling(d),
             },
