@@ -170,6 +170,12 @@ function copyWasm() {
     }
 }
 
+// Imports of SillyTavern's own scripts stay as they are (an `external` pattern would also match the feed's own files).
+const sillyTavernImports = {
+    name: 'sillytavern-imports',
+    setup(build) { build.onResolve({ filter: /^\.\.\/\.\.\/\.\.\// }, (args) => ({ path: args.path, external: true })); },
+};
+
 export async function buildWeb({ minify = true } = {}) {
     await esbuild.build({
         entryPoints: { 'nimo-auth': path.join(here, 'web/js/auth.js'), 'nimo-boot': path.join(here, 'web/js/boot.js'), 'nimo-account': path.join(here, 'web/js/account.js'), 'nimo-wiki': path.join(here, 'web/js/wiki.js'), 'nimo-stats': path.join(here, 'web/js/stats.js') },
@@ -184,6 +190,14 @@ export async function buildWeb({ minify = true } = {}) {
         external: ['../../../*'], outfile: path.join(mpOut, 'index.js'), minify, logLevel: 'info',
     });
     for (const f of ['manifest.json', 'style.css']) fs.copyFileSync(path.join(here, 'web/mp', f), path.join(mpOut, f));
+    // The character feed: same kind of extension, no stylesheet of its own.
+    const feedOut = path.join(here, 'dist/public/nimo/feed');
+    fs.mkdirSync(feedOut, { recursive: true });
+    await esbuild.build({
+        entryPoints: [path.join(here, 'web/feed/index.js')], bundle: true, format: 'esm', platform: 'browser', target: ['chrome110', 'firefox115', 'safari16'],
+        plugins: [sillyTavernImports], outfile: path.join(feedOut, 'index.js'), minify, logLevel: 'info',
+    });
+    fs.copyFileSync(path.join(here, 'web/feed/manifest.json'), path.join(feedOut, 'manifest.json'));
     // NimoLFM (the free roleplay model's connector) and RPG mode (prebuilt): plain files, served as SillyTavern extensions.
     // NimoLFM is opt-in (NIMO_LFM=1): it needs the model server, which production doesn't run right now.
     for (const dir of [...(LFM ? ['lfm'] : []), 'rpg']) {

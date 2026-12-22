@@ -9,6 +9,7 @@
 #   s  secrets: secrets.json (API keys)                                       -> skipped
 #   c  copies: SillyTavern's own chat backups                                -> skipped
 #   NULL: not labelled yet (the owner hasn't logged in since labelling)       -> backed up, so nothing is lost
+# Feed pictures (feed_images) are media too: skipped. The published characters themselves are kept.
 # Full copies with media stay in the local dumps (nimotavern-backup, /var/backups/nimotavern).
 #
 # Flow: one consistent snapshot -> pg_dump (everything but blob rows) + COPY of the kept blob rows -> tar -> zstd ->
@@ -49,7 +50,7 @@ echo "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SELECT pg_export_snapshot
 read -r -t 60 SNAP <&"${HOLD[0]}"
 [[ "$SNAP" =~ ^[0-9A-F-]+$ ]] || { log "could not export a snapshot ($SNAP)"; exit 1; }
 
-su postgres -c "pg_dump -d $DB --snapshot=$SNAP -Fc -Z0 --exclude-table-data=blobs -f $TMP/db.dump"
+su postgres -c "pg_dump -d $DB --snapshot=$SNAP -Fc -Z0 --exclude-table-data=blobs --exclude-table-data=feed_images -f $TMP/db.dump"
 su postgres -c "psql -qAtX -v ON_ERROR_STOP=1 -d $DB" <<SQL
 BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET TRANSACTION SNAPSHOT '$SNAP';

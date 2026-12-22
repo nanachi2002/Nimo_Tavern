@@ -13,7 +13,7 @@ export class MpError extends Error {
     constructor(message, status = 400) { super(message); this.status = status; }
 }
 
-export function createEngine({ pool, sealer }) {
+export function createEngine({ pool, sealer, feedRules = async () => null }) {
     let hub = { broadcast() { }, toUser() { }, watching: () => false };
     const locks = new Map();
     const running = new Map(); // sid -> AbortController of the AI generation in progress
@@ -180,8 +180,7 @@ export function createEngine({ pool, sealer }) {
         let text = null, err = null;
         try {
             text = await generate(provider, prompt, { signal: ac.signal, onDelta: (d) => hub.broadcast(sid, { t: 'ai_delta', sid, gid, d }) });
-        } catch (e) { err = e; }
-        finally { running.delete(sid); }
+        } catch (e) { err = e; } finally { running.delete(sid); }
         await withLock(sid, async () => {
             let r2;
             try { r2 = await loadRow(sid); } catch { return; } // session ended meanwhile
@@ -235,9 +234,13 @@ export function createEngine({ pool, sealer }) {
             const card = cfg.card || {};
             const charName = String(card.name || '').trim().slice(0, 128);
             if (!charName) throw new MpError('The character has no name');
-            const mode = MODES.includes(body.mode) ? body.mode : 'ordered';
+            // A character from the feed plays by its creator's rules (null for everything else).
+            const rules = await feedRules(cfg.feedId, hostId);
+            if (rules && !rules.enabled) throw new MpError('The creator of this character didn\'t allow multiplayer', 403);
+            const modes = rules?.modes || MODES;
+            const mode = modes.includes(body.mode) ? body.mode : modes[0];
             const timer = TIMERS.includes(Number(body.timer)) ? Number(body.timer) : 0;
-            const maxPlayers = Math.max(2, Math.min(MAX_PLAYERS, Number(body.maxPlayers) || MAX_PLAYERS));
+            const maxPlayers = Math.max(2, Math.min(rules?.maxPlayers || MAX_PLAYERS, Number(body.maxPlayers) || MAX_PLAYERS));
             const title = String(body.title || charName).trim().slice(0, 100) || charName;
             const persona = cleanPersona(body.persona);
             const lorebook = Array.isArray(cfg.lorebook) ? cfg.lorebook.slice(0, 5000) : [];
@@ -246,6 +249,7 @@ export function createEngine({ pool, sealer }) {
                 world: String(cfg.world || '').slice(0, 100_000),
                 lorebook, loreDepth: Math.max(1, Math.min(50, Number(cfg.loreDepth) || 4)),
                 prompts: { main: String(cfg.prompts?.main || '').slice(0, 20_000), post: String(cfg.prompts?.post || '').slice(0, 20_000) },
+                rules: rules ? { modes: rules.modes, maxPlayers: rules.maxPlayers } : null,
                 provider,
                 sampling: { context: Number(cfg.sampling?.context) || 16384, maxTokens: Number(cfg.sampling?.maxTokens) || 600, temperature: cfg.sampling?.temperature ?? 1, topP: cfg.sampling?.topP ?? 1 },
             };
@@ -422,7 +426,7 @@ export function createEngine({ pool, sealer }) {
             const c = config(r);
             const i = info(r);
             return {
-                title: i.title, maxPlayers: r.max_players, mode: r.state.mode, timer: r.state.timer,
+                title: i.title, maxPlayers: r.max_players, mode: r.state.mode, timer: r.state.timer, rules: c.rules || null,
                 world: c.world, lorebookEntries: c.lorebook.length, loreDepth: c.loreDepth, prompts: c.prompts, sampling: c.sampling,
                 provider: { type: c.provider.type, url: c.provider.type === 'custom' ? c.provider.base : '', model: c.provider.model, hasKey: !!c.provider.key },
             };
@@ -444,7 +448,7 @@ export function createEngine({ pool, sealer }) {
                 if (body.loreDepth) c.loreDepth = Math.max(1, Math.min(50, Number(body.loreDepth) || 4));
                 if (typeof body.title === 'string' && body.title.trim()) i.title = body.title.trim().slice(0, 100);
                 if (body.maxPlayers) {
-                    const n = Math.max(2, Math.min(MAX_PLAYERS, Number(body.maxPlayers)));
+                    const n = Math.max(2, Math.min(c.rules?.maxPlayers || MAX_PLAYERS, Number(body.maxPlayers)));
                     const { rows } = await pool.query('SELECT count(*)::int AS n FROM mp_members WHERE session_id = $1 AND role <> \'char\'', [sid]);
                     if (n < rows[0].n) throw new MpError('There are already more players than that');
                     r.max_players = n;
@@ -452,7 +456,7 @@ export function createEngine({ pool, sealer }) {
                 await pool.query('UPDATE mp_sessions SET config = $2, info = $3, max_players = $4, updated_at = now() WHERE id = $1',
                     [sid, sealer.seal(r.key, sid, 'config', c), sealer.seal(r.key, sid, 'info', i), r.max_players]);
                 let stateChanged = false;
-                if (body.mode && MODES.includes(body.mode) && body.mode !== r.state.mode) {
+                if (body.mode && (c.rules?.modes || MODES).includes(body.mode) && body.mode !== r.state.mode) {
                     r.state.mode = body.mode; r.state.posted = []; stateChanged = true;
                     if (r.state.turn !== 'ai') afterAi(r.state, true);
                 }
@@ -471,8 +475,9 @@ export function createEngine({ pool, sealer }) {
                 const s = r.state;
                 if (action === 'pause') s.paused = true;
                 else if (action === 'resume') s.paused = false;
-                else if (action === 'force') { if (s.gen) throw new MpError('The AI is already writing'); s.turn = 'ai'; s.paused = false; s.error = null; }
-                else if (action === 'skip') {
+                else if (action === 'force') {
+                    if (s.gen) throw new MpError('The AI is already writing'); s.turn = 'ai'; s.paused = false; s.error = null;
+                } else if (action === 'skip') {
                     if (s.turn === 'ai' || s.gen) throw new MpError('It\'s the AI\'s turn');
                     if (s.turn === 'players') s.turn = 'ai';
                     else afterPlayer(s, s.turn);
@@ -509,7 +514,7 @@ export function createEngine({ pool, sealer }) {
 
         // -------------------------------------------------------------- invites
         async invite(sid, userId, username) {
-            const r = await api.hostRow(sid, userId);
+            await api.hostRow(sid, userId);
             const uname = String(username || '').trim().toLowerCase();
             const generic = { ok: true, message: `If ${String(username).slice(0, 32)} accepts invites, they'll find yours in their mailbox.` };
             if (!/^[a-z0-9_.-]{3,32}$/.test(uname)) throw new MpError('That is not a valid username');

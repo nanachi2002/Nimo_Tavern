@@ -161,3 +161,95 @@ CREATE TABLE IF NOT EXISTS announcements (
     body        TEXT NOT NULL,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Character feed. Everything here is PUBLIC on purpose: people publish these characters themselves. Nothing is read
+-- from the encrypted storage; the browser sends a copy of the one character its owner chose to publish.
+-- Likes, plays and follows are kept per account (to count each person once). What someone looks at isn't: views are
+-- anonymous counters, and the taste profile that orders the feed stays in the user's own encrypted settings.
+CREATE TABLE IF NOT EXISTS feed_profiles (
+    user_id        BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    handle         TEXT NOT NULL,            -- public name, chosen by the user (doesn't have to be the login name)
+    handle_lc      TEXT NOT NULL UNIQUE,
+    display_name   TEXT NOT NULL,
+    bio            TEXT NOT NULL DEFAULT '',
+    avatar         BYTEA,
+    avatar_rev     INT NOT NULL DEFAULT 0,
+    starter        BOOLEAN NOT NULL DEFAULT false,  -- created by the Nimo team to fill the feed (nobody can log in)
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    activity_seen  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS feed_characters (
+    id            BIGSERIAL PRIMARY KEY,
+    user_id       BIGINT NOT NULL REFERENCES feed_profiles(user_id) ON DELETE CASCADE,
+    slug          TEXT,                      -- starter pack only: lets the import run again without duplicates
+    status        TEXT NOT NULL DEFAULT 'public',   -- public | unlisted (by its creator) | removed (by a moderator)
+    name          TEXT NOT NULL,
+    tagline       TEXT NOT NULL,
+    bio           TEXT NOT NULL,
+    genre         TEXT NOT NULL,
+    tags          TEXT[] NOT NULL DEFAULT '{}',
+    style         TEXT NOT NULL DEFAULT 'other',
+    mature        BOOLEAN NOT NULL DEFAULT false,
+    mp            JSONB NOT NULL,            -- multiplayer permission and options
+    card          TEXT NOT NULL,             -- the character's definition (JSON), only sent to people who press Play
+    version       INT NOT NULL DEFAULT 1,
+    version_note  TEXT NOT NULL DEFAULT '',
+    image_rev     INT NOT NULL DEFAULT 1,
+    views         BIGINT NOT NULL DEFAULT 0,
+    skips         BIGINT NOT NULL DEFAULT 0,
+    likes         INT NOT NULL DEFAULT 0,
+    plays         INT NOT NULL DEFAULT 0,
+    comments      INT NOT NULL DEFAULT 0,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (user_id, slug)
+);
+CREATE INDEX IF NOT EXISTS feed_characters_new ON feed_characters(created_at DESC) WHERE status = 'public';
+CREATE INDEX IF NOT EXISTS feed_characters_user ON feed_characters(user_id);
+-- Pictures live in their own table so the offsite backup can skip them (nimo/ops/nimo-backup.sh).
+CREATE TABLE IF NOT EXISTS feed_images (
+    character_id  BIGINT PRIMARY KEY REFERENCES feed_characters(id) ON DELETE CASCADE,
+    image         BYTEA NOT NULL,
+    thumb         BYTEA NOT NULL
+);
+ALTER TABLE feed_images ALTER COLUMN image SET STORAGE EXTERNAL;
+CREATE TABLE IF NOT EXISTS feed_likes (
+    character_id  BIGINT NOT NULL REFERENCES feed_characters(id) ON DELETE CASCADE,
+    user_id       BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (character_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS feed_likes_user ON feed_likes(user_id);
+CREATE TABLE IF NOT EXISTS feed_plays (
+    character_id  BIGINT NOT NULL REFERENCES feed_characters(id) ON DELETE CASCADE,
+    user_id       BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (character_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS feed_plays_user ON feed_plays(user_id);
+CREATE TABLE IF NOT EXISTS feed_follows (
+    user_id     BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    creator_id  BIGINT NOT NULL REFERENCES feed_profiles(user_id) ON DELETE CASCADE,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, creator_id)
+);
+CREATE INDEX IF NOT EXISTS feed_follows_creator ON feed_follows(creator_id);
+CREATE TABLE IF NOT EXISTS feed_comments (
+    id            BIGSERIAL PRIMARY KEY,
+    character_id  BIGINT NOT NULL REFERENCES feed_characters(id) ON DELETE CASCADE,
+    user_id       BIGINT NOT NULL REFERENCES feed_profiles(user_id) ON DELETE CASCADE,
+    parent_id     BIGINT REFERENCES feed_comments(id) ON DELETE CASCADE,
+    body          TEXT NOT NULL,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS feed_comments_character ON feed_comments(character_id, id);
+CREATE INDEX IF NOT EXISTS feed_comments_user ON feed_comments(user_id);
+CREATE TABLE IF NOT EXISTS feed_reports (
+    id            BIGSERIAL PRIMARY KEY,
+    user_id       BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    character_id  BIGINT NOT NULL REFERENCES feed_characters(id) ON DELETE CASCADE,
+    comment_id    BIGINT REFERENCES feed_comments(id) ON DELETE CASCADE,
+    reason        TEXT NOT NULL,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS feed_reports_once ON feed_reports(user_id, character_id, COALESCE(comment_id, 0));
