@@ -1,3 +1,4 @@
+/* global SillyTavern, toastr */
 // NimoTavern Multiplayer: turn-based group roleplay, built as a regular SillyTavern extension.
 // The server runs the session (turns + AI with the host's multiplayer key); this extension shows it inside
 // SillyTavern's own chat: player messages are user messages with each player's persona name and avatar.
@@ -42,8 +43,7 @@ the host's multiplayer API key) while it writes the prompt.</p>
 <p><a href="/privacy#multiplayer" target="_blank">Read the details</a></p></div>`;
 
 const ctx = () => SillyTavern.getContext();
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' }[c]));
 
 async function api(method, path, body) {
     const r = await fetch(API + path, { method, headers: { 'Content-Type': 'application/json', 'X-Nimo-Client': 'web' }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -377,8 +377,7 @@ async function sendFromBox() {
     let text = String(ta.value || '').trim();
     if (!text || !cur || cur.gone) return;
     let ooc = false;
-    if (/^\(\(/.test(text)) { ooc = true; text = text.replace(/^\(\(\s*/, '').replace(/\s*\)\)\s*$/, ''); }
-    else if (/^\/\//.test(text)) { ooc = true; text = text.replace(/^\/\/\s*/, ''); }
+    if (/^\(\(/.test(text)) { ooc = true; text = text.replace(/^\(\(\s*/, '').replace(/\s*\)\)\s*$/, ''); } else if (/^\/\//.test(text)) { ooc = true; text = text.replace(/^\/\/\s*/, ''); }
     if (!text) return;
     if (!me()?.hasPersona) { await pickPersona({ sid: cur.sid, title: cur.view.title, hostName: cur.view.hostName, charName: cur.view.charName }, true); return; }
     if (!ooc && !myTurn()) {
@@ -386,8 +385,7 @@ async function sendFromBox() {
         return;
     }
     ta.value = ''; ta.dispatchEvent(new Event('input', { bubbles: true }));
-    try { await api('POST', `/sessions/${cur.sid}/post`, { text, ooc }); }
-    catch (err) { ta.value = (ooc ? '((' + text + '))' : text); ta.dispatchEvent(new Event('input', { bubbles: true })); toastr.error(err.message, 'Multiplayer'); }
+    try { await api('POST', `/sessions/${cur.sid}/post`, { text, ooc }); } catch (err) { ta.value = (ooc ? '((' + text + '))' : text); ta.dispatchEvent(new Event('input', { bubbles: true })); toastr.error(err.message, 'Multiplayer'); }
 }
 function isSlashCommand(text) { return /^\/(?!\/)/.test(text.trim()); }
 
@@ -445,8 +443,7 @@ async function onMessageEdited(idx) {
     if (!msg?.extra?.nimo_id) return;
     let text = String(msg.mes || '');
     if (msg.extra.nimo_ooc) text = text.replace(/^\(\(\s*/, '').replace(/\s*\)\)\s*$/, '');
-    try { await api('POST', `/sessions/${cur.sid}/edit`, { id: msg.extra.nimo_id, text }); }
-    catch (err) { toastr.error(err.message, 'Multiplayer'); await fullSync(); }
+    try { await api('POST', `/sessions/${cur.sid}/edit`, { id: msg.extra.nimo_id, text }); } catch (err) { toastr.error(err.message, 'Multiplayer'); await fullSync(); }
 }
 
 // =====================================================================================================
@@ -476,8 +473,7 @@ function wireProvider(el, sid) {
     el.querySelector('[data-test]').addEventListener('click', async () => {
         const out = el.querySelector('.nimo-mp-test');
         out.textContent = 'Testing…';
-        try { await api('POST', '/test-provider', { provider: readProvider(el), sid }); out.innerHTML = '<span class="nimo-mp-ok"><i class="fa-solid fa-check"></i> Connected</span>'; }
-        catch (err) { out.textContent = err.message; }
+        try { await api('POST', '/test-provider', { provider: readProvider(el), sid }); out.innerHTML = '<span class="nimo-mp-ok"><i class="fa-solid fa-check"></i> Connected</span>'; } catch (err) { out.textContent = err.message; }
     });
 }
 const readProvider = (el) => ({ type: el.querySelector('[name=ptype]').value, url: el.querySelector('[name=purl]').value.trim(), model: el.querySelector('[name=pmodel]').value.trim(), key: el.querySelector('[name=pkey]').value.trim() });

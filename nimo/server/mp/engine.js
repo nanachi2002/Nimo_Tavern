@@ -180,8 +180,7 @@ export function createEngine({ pool, sealer, feedRules = async () => null }) {
         let text = null, err = null;
         try {
             text = await generate(provider, prompt, { signal: ac.signal, onDelta: (d) => hub.broadcast(sid, { t: 'ai_delta', sid, gid, d }) });
-        } catch (e) { err = e; }
-        finally { running.delete(sid); }
+        } catch (e) { err = e; } finally { running.delete(sid); }
         await withLock(sid, async () => {
             let r2;
             try { r2 = await loadRow(sid); } catch { return; } // session ended meanwhile
@@ -476,8 +475,9 @@ export function createEngine({ pool, sealer, feedRules = async () => null }) {
                 const s = r.state;
                 if (action === 'pause') s.paused = true;
                 else if (action === 'resume') s.paused = false;
-                else if (action === 'force') { if (s.gen) throw new MpError('The AI is already writing'); s.turn = 'ai'; s.paused = false; s.error = null; }
-                else if (action === 'skip') {
+                else if (action === 'force') {
+                    if (s.gen) throw new MpError('The AI is already writing'); s.turn = 'ai'; s.paused = false; s.error = null;
+                } else if (action === 'skip') {
                     if (s.turn === 'ai' || s.gen) throw new MpError('It\'s the AI\'s turn');
                     if (s.turn === 'players') s.turn = 'ai';
                     else afterPlayer(s, s.turn);
@@ -514,7 +514,7 @@ export function createEngine({ pool, sealer, feedRules = async () => null }) {
 
         // -------------------------------------------------------------- invites
         async invite(sid, userId, username) {
-            const r = await api.hostRow(sid, userId);
+            await api.hostRow(sid, userId);
             const uname = String(username || '').trim().toLowerCase();
             const generic = { ok: true, message: `If ${String(username).slice(0, 32)} accepts invites, they'll find yours in their mailbox.` };
             if (!/^[a-z0-9_.-]{3,32}$/.test(uname)) throw new MpError('That is not a valid username');
